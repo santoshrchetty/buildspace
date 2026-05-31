@@ -1,0 +1,186 @@
+'use client';
+
+import { useState } from 'react';
+import {
+  MousePointer2,
+  Move,
+  RotateCw,
+  Hand,
+  Minus,
+  Scissors,
+  Pencil,
+  Spline,
+  Circle,
+  RectangleHorizontal,
+  ArrowUpFromLine,
+  Merge,
+  Split,
+  Square,
+  Box,
+  Ruler,
+  Undo2,
+  Redo2,
+  Trash2,
+  X,
+  ScanLine,
+  Shapes,
+  DoorOpen,
+  PanelTop,
+  Home,
+  Copy,
+  GitBranchPlus,
+  Grab,
+  MoveRight,
+  Slice,
+  PanelLeftOpen,
+  ImagePlus,
+  CookingPot,
+} from 'lucide-react';
+import { useEditorStore } from '@/store';
+import { TOOLS } from '@/constants';
+import { ToolGuard, useMode } from '@/modes';
+import type { ToolType } from '@/constants/toolbar';
+import type { LucideIcon } from 'lucide-react';
+
+interface ToolDef {
+  id: ToolType;
+  label: string;
+  shortcut: string;
+  icon: LucideIcon;
+  description: string;
+}
+
+const toolButtons: ToolDef[] = [
+  { id: TOOLS.SELECT, label: 'Select', shortcut: 'V', icon: MousePointer2, description: 'Select and inspect objects' },
+  { id: TOOLS.MOVE, label: 'Move', shortcut: 'G', icon: Move, description: 'Move objects along axes' },
+  { id: TOOLS.ROTATE, label: 'Rotate', shortcut: 'R', icon: RotateCw, description: 'Rotate selected object' },
+  { id: TOOLS.PAN, label: 'Pan', shortcut: 'H', icon: Hand, description: 'Pan the viewport' },
+  { id: TOOLS.WALL, label: 'Wall', shortcut: 'W', icon: Minus, description: 'Draw walls (perpendicular)' },
+  { id: TOOLS.TRIM, label: 'Trim', shortcut: 'T', icon: Scissors, description: 'Trim at intersections' },
+  { id: TOOLS.SIMPLELINE, label: '2-Line', shortcut: 'N', icon: Minus, description: 'Draw a simple 2-point line' },
+  { id: TOOLS.LINE, label: 'Poly', shortcut: 'L', icon: Pencil, description: 'Draw polyline/polygon' },
+  { id: TOOLS.ARC, label: 'Arc', shortcut: 'A', icon: Spline, description: 'Draw arc (center, start, end)' },
+  { id: TOOLS.CIRCLE, label: 'Circle', shortcut: 'C', icon: Circle, description: 'Draw circle' },
+  { id: TOOLS.RECTANGLE, label: 'Rect', shortcut: 'B', icon: RectangleHorizontal, description: 'Draw rectangle' },
+  { id: TOOLS.EXTRUDE, label: 'Extrude', shortcut: 'E', icon: ArrowUpFromLine, description: 'Extrude profile into 3D' },
+  { id: TOOLS.JOIN, label: 'Join', shortcut: 'J', icon: Merge, description: 'Union two objects' },
+  { id: TOOLS.CUT, label: 'Cut', shortcut: 'X', icon: Split, description: 'Subtract object from another' },
+  { id: TOOLS.FLOOR, label: 'Floor', shortcut: 'F', icon: Square, description: 'Draw floor area' },
+  { id: TOOLS.OBJECT, label: 'Object', shortcut: 'O', icon: Box, description: 'Place primitive object' },
+  { id: TOOLS.MEASURE, label: 'Measure', shortcut: 'M', icon: Ruler, description: 'Measure distances' },
+  { id: TOOLS.FACE, label: 'Face', shortcut: 'P', icon: ScanLine, description: 'Create face from closed region' },
+  { id: TOOLS.CREATESHAPE, label: 'Shape', shortcut: 'S', icon: Shapes, description: 'Pick edges to form a closed shape' },
+  { id: TOOLS.DOOR, label: 'Door', shortcut: 'D', icon: DoorOpen, description: 'Place door on wall' },
+  { id: TOOLS.WINDOW, label: 'Window', shortcut: 'I', icon: PanelTop, description: 'Place window on wall' },
+  { id: TOOLS.ROOM, label: 'Room', shortcut: 'Q', icon: Home, description: 'Draw complete room (walls + floor)' },
+  { id: TOOLS.COPY, label: 'Copy', shortcut: 'K', icon: Copy, description: 'Duplicate object (1-9 for array)' },
+  { id: TOOLS.OFFSET, label: 'Offset', shortcut: 'U', icon: GitBranchPlus, description: 'Create parallel offset' },
+  { id: TOOLS.PUSHPULL, label: 'Pull', shortcut: 'Z', icon: Grab, description: 'Pull face outward to extrude' },
+  { id: TOOLS.PUSH, label: 'Push', shortcut: '8', icon: Grab, description: 'Push face inward to cut pocket' },
+  { id: TOOLS.EXTEND, label: 'Extend', shortcut: 'Y', icon: MoveRight, description: 'Extend line to boundary' },
+  { id: TOOLS.WALLTRIM, label: 'WTrim', shortcut: '1', icon: Slice, description: 'Trim/split wall at intersections' },
+  { id: TOOLS.SLIDINGDOOR, label: 'Slide', shortcut: '2', icon: PanelLeftOpen, description: 'Place sliding door on wall' },
+  { id: TOOLS.IMPORTIMAGE, label: 'Image', shortcut: '3', icon: ImagePlus, description: 'Import floor plan image as reference' },
+  { id: TOOLS.KITCHEN, label: 'Kitchen', shortcut: '4', icon: CookingPot, description: 'Place kitchen cabinets & granite' },
+  { id: TOOLS.FACEJOIN, label: 'FJoin', shortcut: '5', icon: Merge, description: 'Join two coplanar faces into one' },
+  { id: TOOLS.FILLET, label: 'Fillet', shortcut: '6', icon: Spline, description: 'Round a corner with arc radius' },
+  { id: TOOLS.CHAMFER, label: 'Chamfer', shortcut: '7', icon: Minus, description: 'Cut a corner at 45°' },
+];
+
+export function Toolbar() {
+  const activeTool = useEditorStore((s) => s.activeTool);
+  const setTool = useEditorStore((s) => s.setTool);
+  const undo = useEditorStore((s) => s.undo);
+  const redo = useEditorStore((s) => s.redo);
+  const deleteObject = useEditorStore((s) => s.deleteObject);
+  const selectedId = useEditorStore((s) => s.selectedId);
+  const { config } = useMode();
+
+  return (
+    <>
+      {/* ── Desktop/Tablet: vertical left sidebar ── */}
+      <div className="hidden sm:flex absolute top-[75px] left-0 bottom-0 w-[52px] bg-[#1e1e1e] border-r border-[#2e2e2e] flex-col items-center py-2 gap-0.5 z-10 overflow-y-auto overflow-x-hidden">
+        {config.ui.showHistory && (
+          <>
+            <ToolBtn icon={Undo2} tip="Undo (Ctrl+Z)" onClick={undo} />
+            <ToolBtn icon={Redo2} tip="Redo (Ctrl+Shift+Z)" onClick={redo} />
+            <ToolBtn icon={Trash2} tip="Delete" onClick={() => selectedId && deleteObject(selectedId)} danger disabled={!selectedId} />
+            <Divider />
+          </>
+        )}
+        {toolButtons.map((tool) => {
+          const Icon = tool.icon;
+          const isActive = activeTool === tool.id;
+          return (
+            <ToolGuard key={tool.id} toolId={tool.id}>
+              <div className="relative group w-full flex justify-center">
+                <button
+                  onClick={() => setTool(tool.id)}
+                  className={`w-9 h-9 flex items-center justify-center rounded transition-all ${isActive
+                      ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/40'
+                      : 'text-white hover:bg-[#2a2a2a]'
+                    }`}
+                >
+                  <Icon size={16} strokeWidth={isActive ? 2.5 : 1.8} />
+                </button>
+                {config.ui.tooltips !== 'never' && (
+                  <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-[#111] border border-[#333] text-white text-xs rounded shadow-xl whitespace-nowrap pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="font-medium">{tool.label}</div>
+                    <div className="text-[#666] text-[10px]">{tool.description}</div>
+                    <div className="text-[#555] text-[10px] mt-0.5">Key: {tool.shortcut}</div>
+                  </div>
+                )}
+              </div>
+            </ToolGuard>
+          );
+        })}
+      </div>
+
+
+    </>
+  );
+}
+
+function Divider() {
+  return <div className="w-7 h-px bg-[#2e2e2e] my-1 shrink-0" />;
+}
+
+function ToolBtn({ icon: Icon, tip, onClick, danger, disabled }: {
+  icon: LucideIcon; tip: string; onClick: () => void; danger?: boolean; disabled?: boolean;
+}) {
+  return (
+    <div className="relative group w-full flex justify-center">
+      <button
+        onClick={onClick}
+        disabled={disabled}
+        className={`w-9 h-9 flex items-center justify-center rounded transition-all ${disabled ? 'text-[#444] cursor-not-allowed'
+            : danger ? 'text-white hover:text-red-400 hover:bg-[#2a2a2a]'
+              : 'text-white hover:bg-[#2a2a2a]'
+          }`}
+      >
+        <Icon size={15} />
+      </button>
+      <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2 py-1 bg-[#111] border border-[#333] text-white text-xs rounded shadow-xl whitespace-nowrap pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">
+        {tip}
+      </div>
+    </div>
+  );
+}
+
+function MobileToolBtn({ icon: Icon, tip, onClick, danger, disabled }: {
+  icon: LucideIcon; tip: string; onClick: () => void; danger?: boolean; disabled?: boolean;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`shrink-0 w-10 h-10 flex flex-col items-center justify-center gap-0.5 rounded transition-all ${disabled ? 'text-[#444] cursor-not-allowed'
+          : danger ? 'text-[#888] active:text-red-400 active:bg-[#2a2a2a]'
+            : 'text-[#888] active:text-white active:bg-[#2a2a2a]'
+        }`}
+    >
+      <Icon size={15} />
+      <span className="text-[8px] leading-none">{tip}</span>
+    </button>
+  );
+}
