@@ -19,14 +19,14 @@ export function ModeSwitcher() {
         <button
           key={mode.id}
           onClick={() => setMode(mode.id)}
-          className={`flex items-center gap-1.5 px-3 py-1 rounded text-xs font-medium transition-all ${
+          className={`flex items-center gap-1 px-2 md:px-3 py-1.5 rounded text-xs font-medium transition-all min-h-[36px] ${
             currentMode === mode.id
               ? 'bg-[#2a2a2a] text-white shadow'
               : 'text-[#555] hover:text-[#aaa]'
           }`}
         >
           <span className="text-sm">{mode.icon}</span>
-          <span>{mode.label}</span>
+          <span className="hidden md:inline">{mode.label}</span>
         </button>
       ))}
     </div>

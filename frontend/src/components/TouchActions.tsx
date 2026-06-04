@@ -1,67 +1,57 @@
 'use client';
 
-import { Check, X, CornerDownRight, Undo2, Redo2, Trash2 } from 'lucide-react';
+import { Check, X, CornerDownRight } from 'lucide-react';
 import { useEditorStore } from '@/store';
 import { TOOLS } from '@/constants';
 
 /**
  * Bottom action bar for touch/tablet — replaces keyboard shortcuts.
- * Shows contextual buttons based on active tool.
+ * Only shows on touch devices or when a drawing tool is active.
  */
 export function TouchActions() {
   const activeTool = useEditorStore((s) => s.activeTool);
-  const selectedId = useEditorStore((s) => s.selectedId);
-  const undo = useEditorStore((s) => s.undo);
-  const redo = useEditorStore((s) => s.redo);
-  const deleteObject = useEditorStore((s) => s.deleteObject);
   const setTool = useEditorStore((s) => s.setTool);
 
-  // Dispatch custom events that tools listen to
   function dispatch(action: string) {
     window.dispatchEvent(new CustomEvent('touch-action', { detail: action }));
   }
 
   const showFinish = [TOOLS.LINE, TOOLS.SIMPLELINE, TOOLS.FLOOR].includes(activeTool as any);
   const showCancel = activeTool !== TOOLS.SELECT && activeTool !== TOOLS.PAN;
+  const showPerp = [TOOLS.SIMPLELINE, TOOLS.LINE, TOOLS.WALL].includes(activeTool as any);
+
+  // Only render if there's something contextual to show
+  if (!showFinish && !showCancel && !showPerp) return null;
 
   return (
-    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex gap-2 bg-white/95 backdrop-blur border border-gray-200 rounded-xl shadow-lg px-3 py-2">
-      {/* Contextual actions */}
+    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex gap-1.5 bg-[#1e1e1e] border border-[#2e2e2e] rounded-xl shadow-2xl px-3 py-2">
       {showFinish && (
         <TouchBtn icon={Check} label="Done" onClick={() => dispatch('finish')} accent />
       )}
-      {showCancel && (
-        <TouchBtn icon={X} label="Cancel" onClick={() => dispatch('cancel')} />
-      )}
-
-      {/* Perpendicular toggle for line tools */}
-      {(activeTool === TOOLS.SIMPLELINE || activeTool === TOOLS.LINE || activeTool === TOOLS.WALL) && (
+      {showPerp && (
         <TouchBtn icon={CornerDownRight} label="Perp" onClick={() => dispatch('toggle-perpendicular')} />
       )}
-
-      {/* Back to select */}
-      {activeTool !== TOOLS.SELECT && (
-        <TouchBtn icon={X} label="Exit" onClick={() => setTool(TOOLS.SELECT)} />
+      {showCancel && (
+        <TouchBtn icon={X} label="Cancel" onClick={() => setTool(TOOLS.SELECT)} />
       )}
     </div>
   );
 }
 
-function TouchBtn({ icon: Icon, label, onClick, accent, danger }: {
+function TouchBtn({ icon: Icon, label, onClick, accent }: {
   icon: any;
   label: string;
   onClick: () => void;
   accent?: boolean;
-  danger?: boolean;
 }) {
-  let cls = 'text-gray-600 active:bg-gray-100';
-  if (accent) cls = 'text-green-600 active:bg-green-50';
-  if (danger) cls = 'text-red-500 active:bg-red-50';
-
   return (
     <button
       onClick={onClick}
-      className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-lg min-w-[48px] min-h-[48px] justify-center ${cls}`}
+      className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-lg min-w-[48px] min-h-[44px] justify-center transition-colors ${
+        accent
+          ? 'text-green-400 active:bg-green-900/30'
+          : 'text-[#aaa] active:bg-[#2a2a2a]'
+      }`}
     >
       <Icon size={20} />
       <span className="text-[9px] font-medium">{label}</span>

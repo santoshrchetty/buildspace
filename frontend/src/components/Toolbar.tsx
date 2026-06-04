@@ -116,12 +116,12 @@ export function Toolbar() {
               <div className="relative group w-full flex justify-center">
                 <button
                   onClick={() => setTool(tool.id)}
-                  className={`w-9 h-9 flex items-center justify-center rounded transition-all ${isActive
+                  className={`w-10 h-10 flex items-center justify-center rounded transition-all ${isActive
                       ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/40'
                       : 'text-white hover:bg-[#2a2a2a]'
                     }`}
                 >
-                  <Icon size={16} strokeWidth={isActive ? 2.5 : 1.8} />
+                  <Icon size={18} strokeWidth={isActive ? 2.5 : 1.8} />
                 </button>
                 {config.ui.tooltips !== 'never' && (
                   <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-[#111] border border-[#333] text-white text-xs rounded shadow-xl whitespace-nowrap pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -131,6 +131,27 @@ export function Toolbar() {
                   </div>
                 )}
               </div>
+            </ToolGuard>
+          );
+        })}
+      </div>
+
+      {/* ── Mobile: horizontal bottom toolbar ── */}
+      <div className="sm:hidden absolute bottom-0 left-0 right-0 h-16 bg-[#1e1e1e] border-t border-[#2e2e2e] flex items-center z-20 overflow-x-auto overflow-y-hidden px-2 gap-1 safe-bottom">
+        {config.ui.showHistory && (
+          <>
+            <MobileToolBtn icon={Undo2} label="Undo" active={false} onClick={undo} />
+            <MobileToolBtn icon={Redo2} label="Redo" active={false} onClick={redo} />
+            <MobileToolBtn icon={Trash2} label="Del" active={false} onClick={() => selectedId && deleteObject(selectedId)} danger disabled={!selectedId} />
+            <div className="w-px h-8 bg-[#2e2e2e] mx-1 shrink-0" />
+          </>
+        )}
+        {toolButtons.map((tool) => {
+          const Icon = tool.icon;
+          const isActive = activeTool === tool.id;
+          return (
+            <ToolGuard key={tool.id} toolId={tool.id}>
+              <MobileToolBtn icon={Icon} label={tool.label} active={isActive} onClick={() => setTool(tool.id)} />
             </ToolGuard>
           );
         })}
@@ -167,20 +188,22 @@ function ToolBtn({ icon: Icon, tip, onClick, danger, disabled }: {
   );
 }
 
-function MobileToolBtn({ icon: Icon, tip, onClick, danger, disabled }: {
-  icon: LucideIcon; tip: string; onClick: () => void; danger?: boolean; disabled?: boolean;
+function MobileToolBtn({ icon: Icon, label, active, onClick, danger, disabled }: {
+  icon: LucideIcon; label: string; active: boolean; onClick: () => void; danger?: boolean; disabled?: boolean;
 }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`shrink-0 w-10 h-10 flex flex-col items-center justify-center gap-0.5 rounded transition-all ${disabled ? 'text-[#444] cursor-not-allowed'
-          : danger ? 'text-[#888] active:text-red-400 active:bg-[#2a2a2a]'
-            : 'text-[#888] active:text-white active:bg-[#2a2a2a]'
-        }`}
+      className={`shrink-0 w-11 h-11 flex flex-col items-center justify-center gap-0.5 rounded-lg transition-all ${
+        disabled ? 'text-[#444] cursor-not-allowed'
+          : active ? 'bg-blue-600 text-white'
+          : danger ? 'text-[#aaa] active:text-red-400 active:bg-[#2a2a2a]'
+          : 'text-[#aaa] active:text-white active:bg-[#2a2a2a]'
+      }`}
     >
-      <Icon size={15} />
-      <span className="text-[8px] leading-none">{tip}</span>
+      <Icon size={18} strokeWidth={active ? 2.5 : 1.8} />
+      <span className="text-[8px] leading-none">{label}</span>
     </button>
   );
 }

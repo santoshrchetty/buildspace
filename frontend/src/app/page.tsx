@@ -83,12 +83,12 @@ export default function Home() {
             onClick={exportShareableHTML}
             className="px-2.5 py-1 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded transition-colors font-medium"
           >Share</button>
-          {/* Right panel toggle — tablet/mobile only */}
+          {/* Right panel toggle — tablet/mobile */}
           <button
             onClick={() => setRightPanelOpen(o => !o)}
-            className="xl:hidden w-8 h-8 flex items-center justify-center text-[#666] hover:text-white hover:bg-[#2a2a2a] rounded transition-colors"
+            className="xl:hidden w-9 h-9 flex items-center justify-center text-[#666] hover:text-white hover:bg-[#2a2a2a] rounded transition-colors"
           >
-            {rightPanelOpen ? <X size={15} /> : <PanelRight size={15} />}
+            {rightPanelOpen ? <X size={16} /> : <PanelRight size={16} />}
           </button>
         </div>
       </div>
@@ -123,8 +123,8 @@ export default function Home() {
 
       {/* ── Viewport ── */}
       <div className={`
-        absolute top-11 bottom-0
-        ${currentMode === 'preschool' ? 'top-11 left-0 right-0' : 'top-[75px] left-0 right-0 xl:right-[200px]'}
+        absolute top-11
+        ${currentMode === 'preschool' ? 'left-0 right-0 bottom-0' : 'top-[75px] left-0 sm:left-[52px] right-0 xl:right-[200px] bottom-16 sm:bottom-0'}
       `}>
         <Workspace />
       </div>
