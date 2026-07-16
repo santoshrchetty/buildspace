@@ -9,6 +9,9 @@ const evaluator = new Evaluator();
 // to prevent Evaluator crashing on aAttr.array when uv is missing
 evaluator.attributes = [ 'position', 'normal' ];
 
+// Shared material instance — CSG doesn't use material properties
+const _sharedMaterial = new THREE.MeshStandardMaterial();
+
 function validateGeometry(name: string, geo: THREE.BufferGeometry): void {
   const pos = geo.attributes.position;
   if (!pos) throw new Error(`${name} missing position attribute`);
@@ -25,15 +28,30 @@ function validateMatrix(matrix: THREE.Matrix4, name: string): void {
   }
 }
 
+/**
+ * Assert that a matrix is identity — catches cases where geometry
+ * hasn't been pre-transformed to world coordinates.
+ * Only warns in development; does not throw.
+ */
+function assertWorldSpace(matrix: THREE.Matrix4, label: string): void {
+  if (process.env.NODE_ENV === 'production') return;
+  const e = matrix.elements;
+  const isIdentity =
+    e[0] === 1 && e[5] === 1 && e[10] === 1 && e[15] === 1 &&
+    e[12] === 0 && e[13] === 0 && e[14] === 0 &&
+    e[1] === 0 && e[2] === 0 && e[3] === 0 &&
+    e[4] === 0 && e[6] === 0 && e[7] === 0 &&
+    e[8] === 0 && e[9] === 0 && e[11] === 0;
+  if (!isIdentity) {
+    console.warn(`[bvhCsg] ${label} has non-identity matrix. Geometry should be in world space.`);
+  }
+}
+
 function makeBrush(geo: THREE.BufferGeometry, matrix: THREE.Matrix4): Brush {
-  // Clone geometry
   const clean = geo.clone();
-  
-  // Only convert to non-indexed if it's indexed
   const prepared = clean.index !== null ? clean.toNonIndexed() : clean;
-  
   prepared.computeVertexNormals();
-  const brush = new Brush(prepared, new THREE.MeshStandardMaterial());
+  const brush = new Brush(prepared, _sharedMaterial);
   brush.applyMatrix4(matrix);
   brush.updateMatrixWorld(true);
   brush.prepareGeometry();
@@ -45,10 +63,10 @@ function evaluate(geomA: THREE.BufferGeometry, matrixA: THREE.Matrix4, geomB: TH
   validateGeometry('geomB', geomB);
   validateMatrix(matrixA, 'matrixA');
   validateMatrix(matrixB, 'matrixB');
+  assertWorldSpace(matrixA, 'matrixA');
+  assertWorldSpace(matrixB, 'matrixB');
   const result = evaluator.evaluate(makeBrush(geomA, matrixA), makeBrush(geomB, matrixB), op);
   if (!result?.geometry) throw new Error('BVH-CSG evaluate returned no geometry');
-  
-  // Only convert result if it's indexed
   return result.geometry.index !== null ? result.geometry.toNonIndexed() : result.geometry;
 }
 

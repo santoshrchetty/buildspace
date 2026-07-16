@@ -8,7 +8,7 @@ import { v4 as uuid } from 'uuid';
 import { useEditorStore } from '@/store';
 import { bvhUnion, bvhSubtract } from '@/engine/bvhCsg';
 import { rebuildMeshWithFaces } from '@/engine/faceGroups';
-import { profileToPolygon, boolean2DDifference, boolean2DUnion } from '@/engine/boolean2d';
+import { profileToPolygon, boolean2DDifference, boolean2DUnion, booleanDifferenceWorld, booleanUnionWorld } from '@/engine/boolean2d';
 import type { CSGObject, ProfileObject } from '@/types';
 
 type Mode = 'join' | 'cut';
@@ -84,44 +84,35 @@ export function BooleanTool({ mode }: { mode: Mode }) {
   }
 
   function perform2DBoolean(a: ProfileObject, b: ProfileObject) {
-    const polyA = profileToPolygon(a);
-    const polyB = profileToPolygon(b);
-    if (!polyA || !polyB) return;
+    const worldResults = mode === 'join'
+      ? booleanUnionWorld(a, b)
+      : booleanDifferenceWorld(a, b);
 
-    const results = mode === 'join'
-      ? boolean2DUnion(polyA, polyB)
-      : boolean2DDifference(polyA, polyB);
-
-    if (results.length === 0) return;
+    if (worldResults.length === 0) return;
 
     // Delete originals
     deleteObject(a.id);
     deleteObject(b.id);
 
-    // Create new profile(s) from results
-    for (const result of results) {
-      if (result.outerLoop.length < 3) continue;
+    // Create new profile(s) from world-space results
+    for (const result of worldResults) {
+      if (result.outerLoopWorld.length < 3) continue;
 
       // Compute centroid for position
-      const cx = result.outerLoop.reduce((s, p) => s + p[0], 0) / result.outerLoop.length;
-      const cz = result.outerLoop.reduce((s, p) => s + p[1], 0) / result.outerLoop.length;
-
-      // Make points relative to centroid
-      const relPoints: [number, number][] = result.outerLoop.map(p => [p[0] - cx, p[1] - cz]);
-      const relHoles: [number, number][][] = result.holes.map(hole =>
-        hole.map(p => [p[0] - cx, p[1] - cz])
-      );
+      const cx = result.outerLoopWorld.reduce((s, p) => s + p[0], 0) / result.outerLoopWorld.length;
+      const cy = result.outerLoopWorld.reduce((s, p) => s + p[1], 0) / result.outerLoopWorld.length;
+      const cz = result.outerLoopWorld.reduce((s, p) => s + p[2], 0) / result.outerLoopWorld.length;
 
       const newObj: ProfileObject = {
         id: uuid(),
         type: 'profile',
         shape: 'polygon',
         name: mode === 'join' ? 'Joined' : 'Cut',
-        position: [cx, 0, cz],
+        position: [cx, cy, cz],
         rotation: [0, 0, 0],
         scale: [1, 1, 1],
-        points: relPoints,
-        holes: relHoles.length > 0 ? relHoles : undefined,
+        verticesWorld: result.outerLoopWorld,
+        plane: result.plane,
         closed: true,
         extrudeHeight: 0,
         visible: true,
@@ -129,6 +120,10 @@ export function BooleanTool({ mode }: { mode: Mode }) {
       };
 
       addObject(newObj);
+
+      // Create hole profiles if any
+      // (holes are stored as separate profiles or as metadata — here we store on the main profile)
+      // For now, holes are not separately created; they'd need the holes field on the profile
     }
   }
 

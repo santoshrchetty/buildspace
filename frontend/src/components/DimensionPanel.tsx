@@ -13,12 +13,12 @@ export function DimensionPanel() {
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="text-[10px] text-[#555] uppercase tracking-widest font-medium px-3 py-2 border-b border-[#2e2e2e]">Properties</div>
+      <div className="text-[10px] text-[#888] uppercase tracking-widest font-medium px-3 py-2 border-b border-[#d8d8d8]">Properties</div>
       {!selected ? (
-        <div className="px-3 py-4 text-[11px] text-[#444] italic">Select an object</div>
+        <div className="px-3 py-4 text-[11px] text-[#aaa] italic">Select an object</div>
       ) : (
         <div className="px-3 py-2">
-          <div className="text-xs font-medium text-[#aaa] mb-3">{selected.name}</div>
+          <div className="text-xs font-medium text-[#333] mb-3">{selected.name}</div>
 
           <FieldGroup label="Position">
             <NumInput label="X" value={selected.position[0]} onChange={(v) => updateObject(selected.id, { position: [v, selected.position[1], selected.position[2]] })} />
@@ -193,7 +193,7 @@ function OpeningDimensions({ obj }: { obj: OpeningObject }) {
 function FieldGroup({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="mb-3">
-      <div className="text-[10px] text-[#555] uppercase tracking-widest font-medium mb-1.5">{label}</div>
+      <div className="text-[10px] text-[#888] uppercase tracking-widest font-medium mb-1.5">{label}</div>
       <div className="flex gap-1.5">{children}</div>
     </div>
   );
@@ -225,7 +225,7 @@ function NumInput({ label, value, onChange, step = 0.25 }: { label: string; valu
 
   return (
     <div className="flex-1 min-w-0">
-      <div className="text-[9px] text-[#555] mb-0.5">{label}</div>
+      <div className="text-[9px] text-[#888] mb-0.5">{label}</div>
       <input
         ref={inputRef}
         type="text"
@@ -234,7 +234,7 @@ function NumInput({ label, value, onChange, step = 0.25 }: { label: string; valu
         onFocus={() => { setFocused(true); inputRef.current?.select(); }}
         onBlur={() => setFocused(false)}
         onKeyDown={handleKey}
-        className="w-full px-1.5 py-1 text-[11px] bg-[#141414] border border-[#2e2e2e] text-[#ccc] rounded outline-none focus:border-blue-500 focus:text-white transition-colors"
+        className="w-full px-1.5 py-1 text-[11px] bg-white border border-[#d0d0d0] text-[#222] rounded outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition-colors"
       />
     </div>
   );

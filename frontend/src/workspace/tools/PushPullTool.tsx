@@ -8,7 +8,7 @@ import { v4 as uuid } from 'uuid';
 import { useEditorStore } from '@/store';
 import { EDITOR } from '@/constants';
 import { buildFaceGroups, rebuildMeshWithFaces } from '@/engine/faceGroups';
-import { csgSubtract, csgUnion } from '@/engine/csg';
+import { bvhSubtract as csgSubtract, bvhUnion as csgUnion } from '@/engine/bvhCsg';
 import type { CSGObject, FaceGroup } from '@/types';
 
 interface HoveredFace {

@@ -56,13 +56,13 @@ export function ToolOptions() {
   return (
     <>
       {/* Unit selector */}
-      <div className="absolute bottom-4 right-4 z-10 bg-[#1e1e1e] border border-[#2e2e2e] rounded-lg shadow px-2 py-1 flex items-center gap-1">
+      <div className="absolute bottom-4 right-4 z-10 bg-white border border-[#d0d0d0] rounded-lg shadow px-2 py-1 flex items-center gap-1">
         {UNIT_SYSTEMS.map((u) => (
           <button
             key={u}
             onClick={() => updateSettings({ unit: u })}
             className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors ${
-              unit === u ? 'bg-blue-600 text-white' : 'text-[#666] hover:text-white hover:bg-[#2a2a2a]'
+              unit === u ? 'bg-blue-600 text-white' : 'text-[#666] hover:text-[#111] hover:bg-[#f0f0f0]'
             }`}
           >
             {u}
@@ -84,18 +84,16 @@ function WallDrawOptions({ unit }: { unit: UnitSystem }) {
 
   return (
     <OptionsRow label="Wall">
-      <UnitInput label="Height" meters={h} unit={unit} onChange={(v) => { setH(v); toolDefaults.wall.height = v; }} />
-      <UnitInput label="Thick" meters={t} unit={unit} onChange={(v) => { setT(v); toolDefaults.wall.thickness = v; }} />
+      <UnitInput label="H" meters={h} unit={unit} onChange={(v) => { setH(v); toolDefaults.wall.height = v; }} />
+      <UnitInput label="T" meters={t} unit={unit} onChange={(v) => { setT(v); toolDefaults.wall.thickness = v; }} />
       {hasStart && (
         <>
-          <div className="w-full h-px bg-gray-100 my-1" />
-          <div className="text-[10px] text-gray-500 font-medium">Start: {startX.toFixed(2)}, {startZ.toFixed(2)}</div>
-          <UnitInput label="Length" meters={length} unit={unit} onChange={(v) => { drawState.override = { type: 'length', value: v }; }} />
+          <UnitInput label="L" meters={length} unit={unit} onChange={(v) => { drawState.override = { type: 'length', value: v }; }} />
           <button
             onClick={() => { drawState.override = { type: 'confirm' }; }}
-            className="w-full mt-1 px-2 py-1 text-[11px] font-medium bg-blue-500 text-white rounded hover:bg-blue-600"
+            className="px-2 py-0.5 text-[11px] font-medium bg-blue-600 text-white rounded hover:bg-blue-500 transition-colors"
           >
-            Place Wall
+            Place ↵
           </button>
         </>
       )}
@@ -139,7 +137,7 @@ function SlidingDoorOptions({ unit }: { unit: UnitSystem }) {
       <UnitInput label="Width" meters={w} unit={unit} onChange={(v) => { setW(v); toolDefaults.slidingDoor.width = v; }} />
       <UnitInput label="Height" meters={h} unit={unit} onChange={(v) => { setH(v); toolDefaults.slidingDoor.height = v; }} />
       <div className="flex items-center gap-1">
-        <span className="text-[10px] text-gray-400">Panels</span>
+        <span className="text-[10px] text-[#888]">Panels</span>
         <input
           type="number"
           value={p}
@@ -147,7 +145,7 @@ function SlidingDoorOptions({ unit }: { unit: UnitSystem }) {
           max={6}
           step={1}
           onChange={(e) => { const v = parseInt(e.target.value); if (v >= 2 && v <= 6) { setP(v); toolDefaults.slidingDoor.panels = v; } }}
-          className="w-12 px-1.5 py-0.5 text-xs border border-gray-200 rounded focus:border-blue-400 focus:outline-none"
+          className="w-12 px-1.5 py-0.5 text-xs bg-white border border-[#d0d0d0] text-[#222] rounded focus:border-blue-500 focus:outline-none"
         />
       </div>
     </OptionsRow>
@@ -192,10 +190,10 @@ function ExtrudeOptions({ unit }: { unit: UnitSystem }) {
       {selectedId && profile && (
         <button
           onClick={() => apply(h)}
-          className="px-2 py-0.5 text-[11px] font-medium bg-blue-500 text-white rounded hover:bg-blue-600"
-        >
-          Apply
-        </button>
+          className="px-2 py-0.5 text-[11px] font-medium bg-blue-600 text-white rounded hover:bg-blue-500 transition-colors"
+          >
+            Apply
+          </button>
       )}
     </OptionsRow>
   );
@@ -229,7 +227,7 @@ function PushPullOptions({ unit }: { unit: UnitSystem }) {
       {selectedId && (
         <button
           onClick={() => apply(amount)}
-          className="px-2 py-0.5 text-[11px] font-medium bg-blue-500 text-white rounded hover:bg-blue-600"
+          className="px-2 py-0.5 text-[11px] font-medium bg-blue-600 text-white rounded hover:bg-blue-500 transition-colors"
         >
           Apply
         </button>
@@ -290,38 +288,32 @@ function DrawOptions({ unit }: { unit: UnitSystem }) {
 
   return (
     <OptionsRow label={isRect ? 'Rectangle' : isCircle ? 'Circle' : isArc ? 'Arc' : 'Line'}>
-      <div className="text-[10px] text-gray-500 font-medium">{hasStart ? 'Start' : 'Click to set start'}</div>
       <UnitInput label="X" meters={startX} unit={unit} onChange={(v) => { drawState.override = { type: 'start', x: v, z: startZ }; }} />
       <UnitInput label="Z" meters={startZ} unit={unit} onChange={(v) => { drawState.override = { type: 'start', x: startX, z: v }; }} />
 
       {hasStart && (
         <>
-          <div className="w-full h-px bg-gray-100 my-1" />
-
           {isLine && (
             <>
-              <UnitInput label="End X" meters={endX} unit={unit} onChange={(v) => { drawState.override = { type: 'end', x: v, z: endZ }; }} />
-              <UnitInput label="End Z" meters={endZ} unit={unit} onChange={(v) => { drawState.override = { type: 'end', x: endX, z: v }; }} />
-              <UnitInput label="Length" meters={length} unit={unit} onChange={(v) => { drawState.override = { type: 'length', value: v }; }} />
+              <UnitInput label="eX" meters={endX} unit={unit} onChange={(v) => { drawState.override = { type: 'end', x: v, z: endZ }; }} />
+              <UnitInput label="eZ" meters={endZ} unit={unit} onChange={(v) => { drawState.override = { type: 'end', x: endX, z: v }; }} />
+              <UnitInput label="L" meters={length} unit={unit} onChange={(v) => { drawState.override = { type: 'length', value: v }; }} />
             </>
           )}
-
           {isRect && (
             <>
-              <UnitInput label="Width" meters={width} unit={unit} onChange={(v) => { drawState.override = { type: 'width', value: v }; }} />
-              <UnitInput label="Depth" meters={depth} unit={unit} onChange={(v) => { drawState.override = { type: 'depth', value: v }; }} />
+              <UnitInput label="W" meters={width} unit={unit} onChange={(v) => { drawState.override = { type: 'width', value: v }; }} />
+              <UnitInput label="D" meters={depth} unit={unit} onChange={(v) => { drawState.override = { type: 'depth', value: v }; }} />
             </>
           )}
-
           {(isCircle || isArc) && (
-            <UnitInput label="Radius" meters={radius} unit={unit} onChange={(v) => { drawState.override = { type: 'radius', value: v }; }} />
+            <UnitInput label="R" meters={radius} unit={unit} onChange={(v) => { drawState.override = { type: 'radius', value: v }; }} />
           )}
-
           <button
             onClick={confirm}
-            className="w-full mt-1 px-2 py-1 text-[11px] font-medium bg-blue-500 text-white rounded hover:bg-blue-600"
+            className="px-2 py-0.5 text-[11px] font-medium bg-blue-600 text-white rounded hover:bg-blue-500 transition-colors"
           >
-            Confirm
+            OK ↵
           </button>
         </>
       )}
@@ -346,9 +338,9 @@ function OffsetOptions({ unit }: { unit: UnitSystem }) {
 
 function OptionsRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 bg-[#1e1e1e] border border-[#2e2e2e] rounded-lg shadow-2xl px-4 py-3 flex flex-col gap-2 min-w-[220px]">
-      <span className="text-[10px] font-semibold text-[#555] uppercase tracking-widest">{label}</span>
-      <div className="flex flex-col gap-1.5">{children}</div>
+    <div className="absolute bottom-14 left-4 z-10 bg-white/95 backdrop-blur border border-[#d0d0d0] rounded-lg shadow-md px-3 py-2 flex flex-row items-center gap-3 flex-wrap max-w-[90vw]">
+      <span className="text-[10px] font-semibold text-[#999] uppercase tracking-widest shrink-0">{label}</span>
+      <div className="flex flex-row items-center gap-2 flex-wrap">{children}</div>
     </div>
   );
 }
@@ -364,19 +356,21 @@ function UnitInput({ label, meters, unit, onChange }: {
   const step = unit === 'mm' ? 10 : unit === 'cm' ? 1 : unit === 'in' ? 1 : 0.1;
 
   return (
-    <div className="flex items-center gap-2">
-      <span className="text-[10px] text-[#555] w-12">{label}</span>
-      <input
-        type="number"
-        value={displayValue}
-        step={step}
-        onChange={(e) => {
-          const v = parseFloat(e.target.value);
-          if (!isNaN(v) && v > 0) onChange(toMeters(v, unit));
-        }}
-        className="w-20 px-2 py-1 text-xs bg-[#141414] border border-[#2e2e2e] text-[#ccc] rounded focus:border-blue-500 focus:text-white focus:outline-none transition-colors"
-      />
-      <span className="text-[9px] text-[#444]">{unit}</span>
+    <div className="flex items-center gap-1.5">
+      <span className="text-[10px] text-[#888] shrink-0">{label}</span>
+      <div className="relative">
+        <input
+          type="number"
+          value={displayValue}
+          step={step}
+          onChange={(e) => {
+            const v = parseFloat(e.target.value);
+            if (!isNaN(v) && v > 0) onChange(toMeters(v, unit));
+          }}
+          className="w-16 px-1.5 py-0.5 text-xs bg-white border border-[#d0d0d0] text-[#222] rounded focus:border-blue-500 focus:outline-none transition-colors"
+        />
+      </div>
+      <span className="text-[9px] text-[#aaa] shrink-0">{unit}</span>
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useRef, useState, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { useEditorStore } from '@/store';
 import { useMode } from '@/modes';
 import type { PrimitiveObject } from '@/types';
 
@@ -14,6 +15,8 @@ interface Props {
 export function PrimitiveMesh({ data, isSelected, onSelect }: Props) {
   const { position, rotation, scale, dimensions } = data;
   const { currentMode } = useMode();
+  const materials = useEditorStore((s) => s.scene.materials);
+  const matDef = materials.find((m) => m.id === data.materialId);
   const meshRef = useRef<any>(null);
   const [bouncing, setBouncing] = useState(false);
   const bounceTime = useRef(0);
@@ -43,8 +46,8 @@ export function PrimitiveMesh({ data, isSelected, onSelect }: Props) {
     meshRef.current.scale.set(scale[0] * bounce, scale[1] * bounce, scale[2] * bounce);
   });
 
-  // Determine color: materialId > default color per mode
-  const baseColor = (data as any).materialId || (isPreschool ? '#FFD54F' : '#cccccc');
+  // Determine color: matDef > default color per mode
+  const baseColor = matDef?.color ?? (isPreschool ? '#FFD54F' : '#cccccc');
   const materialColor = isSelected && !isPreschool ? '#4f9eff' : baseColor;
 
   return (
@@ -59,9 +62,10 @@ export function PrimitiveMesh({ data, isSelected, onSelect }: Props) {
       {renderGeometry(data.type, dimensions, isPreschool)}
       <meshStandardMaterial
         color={materialColor}
-        transparent={isSelected}
-        opacity={isSelected ? 0.85 : 1}
-        roughness={isPreschool ? 0.8 : 0.5}
+        roughness={matDef?.roughness ?? (isPreschool ? 0.8 : 0.5)}
+        metalness={matDef?.metalness ?? 0}
+        transparent={isSelected || (matDef?.opacity ?? 1) < 1}
+        opacity={isSelected ? 0.85 : (matDef?.opacity ?? 1)}
       />
     </mesh>
   );

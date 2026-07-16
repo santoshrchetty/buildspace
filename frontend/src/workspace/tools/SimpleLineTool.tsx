@@ -1,36 +1,98 @@
 'use client';
 
-import { useRef, useState, useEffect } from 'react';
-import { useThree } from '@react-three/fiber';
-import { Line, Html } from '@react-three/drei';
-import * as THREE from 'three';
+/**
+ * SimpleLineTool — R3F wrapper for the 2-Line drawing tool.
+ *
+ * Architecture:
+ *   - All CAD logic lives in LineToolEngine (pure state machine, no React).
+ *   - This component only does: event wiring, snap resolution, rendering preview, store dispatch.
+ *   - The engine is instantiated once per mount and reset on unmount.
+ */
+
+import { useRef, useState, useEffect, useCallback } from 'react';
+import { Html, Line } from '@react-three/drei';
 import { v4 as uuid } from 'uuid';
 import { useEditorStore } from '@/store';
-import { EDITOR } from '@/constants';
-import { snapToEndpoint } from '@/engine/endpointSnap';
 import { drawState, notifyDrawState } from '@/components/ToolOptions';
+import { computeInferenceLines } from '@/engine/inferenceLines';
+import type { InferenceLine } from '@/engine/inferenceLines';
+import { InferenceLines } from '@/workspace/InferenceLines';
+import { useWorkPlaneStore } from '@/store/workPlaneStore';
+import { usePlaneStore } from '@/store/planeStore';
+import { FirstPointPrompt } from '@/components/FirstPointPrompt';
+import { useSnapPoint } from '@/hooks/useSnapPoint';
+import { SnapMarker } from '@/workspace/SnapMarker';
+import type { SnapPreview } from '@/engine/snapManager';
 import type { ProfileObject } from '@/types';
+import { uvToWorld, worldToUV } from '@/engine/sketchPlane';
+import { worldToPlaneUV } from '@/utils/plane';
+import { LineToolEngine, liftForPreview, dist3, AXIS_COLOR, AXIS_DIR } from '@/engine/tools';
+import type { Vec3, ToolCommand, AxisLock } from '@/engine/tools';
+
+const FREE_COLOR = '#4f9eff';
 
 export function SimpleLineTool() {
-  const { camera, gl } = useThree();
   const addObject = useEditorStore((s) => s.addObject);
+  const appendToLine = useEditorStore((s) => s.appendToLine);
   const objects = useEditorStore((s) => s.scene.objects);
-  const snapEnabled = useEditorStore((s) => s.scene.settings.snapEnabled);
-  const [start, setStart] = useState<[number, number] | null>(null);
-  const [preview, setPreview] = useState<[number, number] | null>(null);
-  const [snapIndicator, setSnapIndicator] = useState<[number, number] | null>(null);
-  const [chaining, setChaining] = useState(false);
-  const planeRef = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
-  const raycaster = useRef(new THREE.Raycaster());
 
-  // Escape breaks the chain + touch action events
+  const sketchPlane = useWorkPlaneStore((s) => s.sketchPlane);
+  const { planeType, offset } = usePlaneStore();
+  const getSnap = useSnapPoint();
+
+  // Engine instance — stable across renders
+  const engineRef = useRef<LineToolEngine>(null!);
+  if (!engineRef.current) engineRef.current = new LineToolEngine();
+  const engine = engineRef.current;
+
+  // R3F rendering state (mirrors engine state)
+  const [, forceRender] = useState(0);
+  const rerender = useCallback(() => forceRender((n) => n + 1), []);
+
+  const [snapResult, setSnapResult] = useState<SnapPreview | null>(null);
+  const [inferLines, setInferLines] = useState<InferenceLine[]>([]);
+  const [showPrompt, setShowPrompt] = useState(true);
+
+  // Track active line ID for chaining (store-level concern, not engine)
+  const activeLineIdRef = useRef<string | null>(null);
+
+  // Wire engine commands to store
+  useEffect(() => {
+    engine.onCommand((cmd: ToolCommand) => {
+      if (cmd.type === 'commit_line') {
+        commitLine(cmd.from, cmd.to);
+      } else if (cmd.type === 'append_point') {
+        if (activeLineIdRef.current) {
+          appendToLine(activeLineIdRef.current, cmd.point);
+        } else {
+          // Shouldn't happen, but handle gracefully
+          const s = engine.state.startWorld;
+          if (s) commitLine(s, cmd.point);
+        }
+      }
+      syncDrawState();
+      rerender();
+    });
+    return () => { engine.reset(); };
+  }, []);
+
+  // Keyboard handling — delegates to engine
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') reset();
+      if (engine.keyDown(e.key)) {
+        e.preventDefault();
+        syncDrawState();
+        rerender();
+      }
     }
     function onTouchAction(e: Event) {
-      const action = (e as CustomEvent).detail;
-      if (action === 'cancel') reset();
+      if ((e as CustomEvent).detail === 'cancel') {
+        engine.reset();
+        activeLineIdRef.current = null;
+        setShowPrompt(true);
+        syncDrawState();
+        rerender();
+      }
     }
     window.addEventListener('keydown', onKey);
     window.addEventListener('touch-action', onTouchAction);
@@ -40,195 +102,234 @@ export function SimpleLineTool() {
     };
   }, []);
 
-  function reset() {
-    setStart(null);
-    setPreview(null);
-    setChaining(false);
-    setSnapIndicator(null);
-    drawState.hasStart = false;
-    drawState.length = 0;
-    notifyDrawState();
-  }
+  // Plane mesh positioning (legacy compat)
+  let planeRotation: Vec3 = [-Math.PI / 2, 0, 0];
+  let planePosition: Vec3 = [0, offset, 0];
+  if (planeType === 'xz') { planeRotation = [0, 0, 0]; planePosition = [0, 0, offset]; }
+  else if (planeType === 'yz') { planeRotation = [0, Math.PI / 2, 0]; planePosition = [offset, 0, 0]; }
 
-  function getGroundPoint(e: PointerEvent): [number, number] | null {
-    const rect = gl.domElement.getBoundingClientRect();
-    const mouse = new THREE.Vector2(
-      ((e.clientX - rect.left) / rect.width) * 2 - 1,
-      -((e.clientY - rect.top) / rect.height) * 2 + 1
-    );
-    raycaster.current.setFromCamera(mouse, camera);
-    const hit = new THREE.Vector3();
-    if (!raycaster.current.ray.intersectPlane(planeRef.current, hit)) return null;
-    let x = hit.x, z = hit.z;
-    if (snapEnabled) {
-      x = Math.round(x / EDITOR.SNAP_INCREMENT) * EDITOR.SNAP_INCREMENT;
-      z = Math.round(z / EDITOR.SNAP_INCREMENT) * EDITOR.SNAP_INCREMENT;
-    }
-    return [x, z];
-  }
-
-  function constrainPerpendicular(pt: [number, number], from: [number, number]): [number, number] {
-    const dx = Math.abs(pt[0] - from[0]);
-    const dz = Math.abs(pt[1] - from[1]);
-    if (dx >= dz) return [pt[0], from[1]]; // lock to X
-    return [from[0], pt[1]]; // lock to Z
-  }
-
-  function applySnaps(pt: [number, number]): [number, number] {
-    if (!snapEnabled) return pt;
-    const snapped = snapToEndpoint(pt, objects);
-    if (snapped) {
-      setSnapIndicator(snapped);
-      return snapped;
-    }
-    setSnapIndicator(null);
-    return pt;
-  }
+  // ─── Event handlers (thin: snap → engine → rerender) ─────────────────────
 
   function handlePointerDown(e: { stopPropagation: () => void; nativeEvent: PointerEvent }) {
     e.stopPropagation();
+    setShowPrompt(false);
 
-    let pt: [number, number] | null = null;
-
-    // Check for override from the panel
+    // Handle dimension panel overrides
     if (drawState.override) {
       const ov = drawState.override;
-      if (ov.type === 'start' && !start) {
-        pt = [ov.x, ov.z];
-      } else if (ov.type === 'end' && start) {
-        pt = [ov.x, ov.z];
-      } else if (ov.type === 'length' && start) {
-        const raw = getGroundPoint(e.nativeEvent);
-        if (raw) {
-          const constrained = constrainPerpendicular(raw, start);
-          const dx = constrained[0] - start[0];
-          const dz = constrained[1] - start[1];
-          const dist = Math.sqrt(dx * dx + dz * dz);
-          if (dist > 0.01) {
-            pt = [start[0] + (dx / dist) * ov.value, start[1] + (dz / dist) * ov.value];
-          }
-        }
+      const sp = useWorkPlaneStore.getState().sketchPlane;
+      let w3d: Vec3 | null = null;
+      if (ov.type === 'start' && !engine.state.startWorld) {
+        w3d = uvToWorld(ov.x, ov.z, sp);
+      } else if (ov.type === 'end' && engine.state.startWorld) {
+        w3d = uvToWorld(ov.x, ov.z, sp);
+      } else if (ov.type === 'length' && engine.state.startWorld && engine.state.previewWorld) {
+        const s = engine.state.startWorld, p = engine.state.previewWorld;
+        const d = dist3(s, p);
+        if (d > 0.01) w3d = [s[0] + ((p[0] - s[0]) / d) * ov.value, s[1] + ((p[1] - s[1]) / d) * ov.value, s[2] + ((p[2] - s[2]) / d) * ov.value];
       }
       drawState.override = null;
-    }
-
-    if (!pt) {
-      const raw = getGroundPoint(e.nativeEvent);
-      if (!raw) return;
-      if (!start) {
-        pt = applySnaps(raw);
-      } else {
-        pt = constrainPerpendicular(raw, start);
-        pt = applySnaps(pt);
+      if (w3d) {
+        const sp2 = useWorkPlaneStore.getState().sketchPlane;
+        engine.pointerDown({ world: w3d, isGeometrySnap: false }, sp2);
+        syncDrawState();
+        rerender();
+        return;
       }
     }
 
-    if (!pt) return;
+    const snap = getSnap(e.nativeEvent);
+    if (!snap) return;
+    setSnapResult(snap);
 
-    if (!start) {
-      setStart(pt);
-      setChaining(false);
-      drawState.startX = pt[0];
-      drawState.startZ = pt[1];
-      drawState.hasStart = true;
-      notifyDrawState();
-    } else {
-      const dx = pt[0] - start[0];
-      const dz = pt[1] - start[1];
-      if (Math.sqrt(dx * dx + dz * dz) < 0.05) return;
-
-      createLine(start, pt);
-      setStart(pt);
-      setChaining(true);
-      setPreview(null);
-      drawState.startX = pt[0];
-      drawState.startZ = pt[1];
-      drawState.hasStart = true;
-      notifyDrawState();
-    }
+    const sp = useWorkPlaneStore.getState().sketchPlane;
+    engine.pointerDown({ world: snap.projectedPoint as Vec3, isGeometrySnap: snap.target.type !== 'plane' && snap.target.type !== 'grid' }, sp);
+    syncDrawState();
+    rerender();
   }
 
   function handlePointerMove(e: { nativeEvent: PointerEvent }) {
-    const raw = getGroundPoint(e.nativeEvent);
-    if (!raw || !start) { setPreview(null); return; }
-    let pt = constrainPerpendicular(raw, start);
-    pt = applySnaps(pt);
-    setPreview(pt);
+    const snap = getSnap(e.nativeEvent);
+    if (!snap) { setSnapResult(null); return; }
+    setSnapResult(snap);
 
-    // Update live draw state for the panel
-    drawState.endX = pt[0];
-    drawState.endZ = pt[1];
-    const dx = pt[0] - start[0];
-    const dz = pt[1] - start[1];
-    drawState.length = Math.sqrt(dx * dx + dz * dz);
+    const sp = useWorkPlaneStore.getState().sketchPlane;
+    engine.pointerMove({ world: snap.projectedPoint as Vec3, isGeometrySnap: snap.target.type !== 'plane' && snap.target.type !== 'grid' }, sp);
+
+    // Inference lines (still UV-based for now)
+    const st = engine.state;
+    if (st.startWorld && st.previewWorld) {
+      const startUV = worldToPlaneUV(st.startWorld, planeType);
+      const endUV = worldToPlaneUV(st.previewWorld, planeType);
+      setInferLines(snap.target.type === 'plane' || snap.target.type === 'grid'
+        ? computeInferenceLines(endUV, objects, startUV)
+        : []);
+    }
+
+    syncDrawState();
+    rerender();
+  }
+
+  // ─── Store dispatch (geometry creation) ──────────────────────────────────
+
+  function commitLine(aWorld: Vec3, bWorld: Vec3) {
+    if (activeLineIdRef.current) {
+      appendToLine(activeLineIdRef.current, bWorld);
+      return;
+    }
+
+    const currentObjects = useEditorStore.getState().scene.objects;
+    const TOPO_TOL = 0.01;
+    for (const obj of currentObjects) {
+      if (obj.type !== 'profile') continue;
+      const p = obj as ProfileObject;
+      if (p.closed || p.extrudeHeight !== 0 || !p.points3d || p.points3d.length < 2) continue;
+      const last = p.points3d[p.points3d.length - 1];
+      if (dist3(aWorld, last as Vec3) < TOPO_TOL) {
+        activeLineIdRef.current = obj.id;
+        appendToLine(obj.id, bWorld);
+        return;
+      }
+      const first = p.points3d[0];
+      if (dist3(aWorld, first as Vec3) < TOPO_TOL) {
+        const merged = [...p.points3d].reverse() as Vec3[];
+        merged.push(bWorld);
+        useEditorStore.getState().updateObject(obj.id, { points3d: merged });
+        activeLineIdRef.current = obj.id;
+        return;
+      }
+    }
+
+    const newId = uuid();
+    activeLineIdRef.current = newId;
+    addObject({
+      id: newId, type: 'profile', shape: 'polygon', name: 'Line',
+      position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
+      points3d: [aWorld, bWorld],
+      points: [],
+      closed: false, extrudeHeight: 0, visible: true, locked: false,
+    } as ProfileObject);
+  }
+
+  // ─── Sync drawState (for dimension panel) ────────────────────────────────
+
+  function syncDrawState() {
+    const st = engine.state;
+    if (st.startWorld) {
+      const uv = worldToPlaneUV(st.startWorld, planeType);
+      drawState.startX = uv[0]; drawState.startZ = uv[1];
+      drawState.hasStart = true;
+    } else {
+      drawState.hasStart = false;
+    }
+    if (st.startWorld && st.previewWorld) {
+      const uv = worldToPlaneUV(st.previewWorld, planeType);
+      drawState.endX = uv[0]; drawState.endZ = uv[1];
+      drawState.length = dist3(st.startWorld, st.previewWorld);
+    } else {
+      drawState.length = 0;
+    }
     notifyDrawState();
   }
 
-  function createLine(a: [number, number], b: [number, number]) {
-    const cx = (a[0] + b[0]) / 2;
-    const cz = (a[1] + b[1]) / 2;
+  // ─── Render ──────────────────────────────────────────────────────────────
 
-    const obj: ProfileObject = {
-      id: uuid(),
-      type: 'profile',
-      shape: 'polygon',
-      name: 'Line',
-      position: [cx, 0, cz],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      points: [[a[0] - cx, a[1] - cz], [b[0] - cx, b[1] - cz]],
-      closed: false,
-      extrudeHeight: 0,
-      visible: true,
-      locked: false,
-    };
-    addObject(obj);
-  }
+  const st = engine.state;
+  const activeAxis = st.axisLock ?? st.inferredAxis;
+  const lineColor = activeAxis ? AXIS_COLOR[activeAxis] : FREE_COLOR;
+  const length = (st.startWorld && st.previewWorld) ? dist3(st.startWorld, st.previewWorld).toFixed(3) : null;
+  const axisLabel = st.axisLock ? ` [${st.axisLock.toUpperCase()} locked]` : '';
+  // Axis lock guide line: extends from start along locked axis
+  const GUIDE_LEN = 50;
+  const axisGuidePoints: [Vec3, Vec3] | null = (st.axisLock && st.startWorld)
+    ? [
+        [
+          st.startWorld[0] - AXIS_DIR[st.axisLock][0] * GUIDE_LEN,
+          st.startWorld[1] - AXIS_DIR[st.axisLock][1] * GUIDE_LEN,
+          st.startWorld[2] - AXIS_DIR[st.axisLock][2] * GUIDE_LEN,
+        ],
+        [
+          st.startWorld[0] + AXIS_DIR[st.axisLock][0] * GUIDE_LEN,
+          st.startWorld[1] + AXIS_DIR[st.axisLock][1] * GUIDE_LEN,
+          st.startWorld[2] + AXIS_DIR[st.axisLock][2] * GUIDE_LEN,
+        ],
+      ]
+    : null;
 
   return (
     <>
-      <mesh
-        rotation={[-Math.PI / 2, 0, 0]}
-        position={[0, 0, 0]}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-      >
+      {showPrompt && !st.startWorld && (
+        <Html center position={[0, 0, 0]} style={{ width: '100vw', height: '100vh', pointerEvents: 'none' }}>
+          <FirstPointPrompt
+            toolName="2-Line"
+            hint="Click on the canvas to start drawing."
+            mode="point"
+            onConfirm={(x, z) => {
+              const sp = useWorkPlaneStore.getState().sketchPlane;
+              const w3d = uvToWorld(x, z, sp);
+              engine.setStartPoint(w3d);
+              setShowPrompt(false);
+              syncDrawState();
+              rerender();
+            }}
+            onDismiss={() => setShowPrompt(false)}
+          />
+        </Html>
+      )}
+
+      <mesh rotation={planeRotation} position={planePosition}
+        onPointerDown={handlePointerDown} onPointerMove={handlePointerMove}>
         <planeGeometry args={[100, 100]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
 
-      {/* Snap indicator */}
-      {snapIndicator && (
-        <mesh position={[snapIndicator[0], 0.04, snapIndicator[1]]}>
-          <ringGeometry args={[0.1, 0.15, 16]} />
-          <meshBasicMaterial color="#22c55e" depthTest={false} />
-        </mesh>
-      )}
+      <InferenceLines lines={inferLines} />
+      {snapResult && <SnapMarker snap={snapResult} />}
 
-      {/* Start point */}
-      {start && (
-        <mesh position={[start[0], 0.02, start[1]]}>
-          <sphereGeometry args={[0.08, 8, 8]} />
-          <meshBasicMaterial color={chaining ? '#22c55e' : '#4f9eff'} depthTest={false} />
-        </mesh>
-      )}
-
-      {/* Preview line */}
-      {start && preview && (
+      {/* Axis lock guide line */}
+      {axisGuidePoints && (
         <Line
-          points={[[start[0], 0.02, start[1]], [preview[0], 0.02, preview[1]]]}
-          color="#4f9eff"
+          points={axisGuidePoints}
+          color={lineColor}
+          lineWidth={1}
+          dashed
+          dashSize={0.15}
+          gapSize={0.1}
+          depthTest={false}
+        />
+      )}
+
+      {st.startWorld && (
+        <mesh position={liftForPreview(st.startWorld, sketchPlane)}>
+          <sphereGeometry args={[0.08, 8, 8]} />
+          <meshBasicMaterial color={st.chaining ? '#22c55e' : lineColor} depthTest={false} />
+        </mesh>
+      )}
+
+      {st.startWorld && st.previewWorld && (
+        <Line
+          points={[liftForPreview(st.startWorld, sketchPlane), liftForPreview(st.previewWorld, sketchPlane)]}
+          color={lineColor}
           lineWidth={2}
         />
       )}
 
-      <Html center position={[0, 4, 0]}>
-        <div className="bg-black/80 text-white text-xs px-3 py-1.5 rounded-lg whitespace-nowrap pointer-events-none">
-          {!start
-            ? 'Click to start line (snaps to endpoints)'
-            : chaining
-              ? 'Chaining — click next point (perpendicular). Esc to stop.'
-              : 'Click endpoint (perpendicular). Lines will chain automatically.'}
+      <Html center position={[0, 0, 0]} style={{ width: '100vw', pointerEvents: 'none', position: 'absolute', bottom: 40, left: 0 }}>
+        <div className="absolute bottom-10 left-1/2 -translate-x-1/2 bg-white/90 border border-[#d0d0d0] text-[#333] text-[11px] px-3 py-1 rounded shadow-sm whitespace-nowrap flex items-center gap-3">
+          {!st.startWorld ? (
+            <span>Click to set start point</span>
+          ) : (
+            <>
+              {length && (
+                <span className="font-mono font-semibold" style={{ color: lineColor }}>
+                  {st.typeBuffer ? `→ ${st.typeBuffer}m` : `${length}m`}
+                </span>
+                                                                                                                                                                              )}
+              <span className="text-[#888]">
+                {st.typeBuffer ? 'Type length + Enter' : `Click endpoint${axisLabel} · X/Y/Z lock axis · ↓ unlock · Type length · Esc cancel`}
+              </span>
+            </>
+          )}
         </div>
       </Html>
     </>

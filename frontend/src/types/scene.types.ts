@@ -1,4 +1,4 @@
-import type { ObjectType } from './object.types';
+import type { ObjectType, WallJunction } from './object.types';
 import type { MaterialDef } from './material.types';
 import type { CameraState } from './camera.types';
 
@@ -8,6 +8,7 @@ export interface Scene {
   materials: MaterialDef[];
   lights: Light[];
   settings: SceneSettings;
+  junctions: WallJunction[];
 }
 
 export interface Light {

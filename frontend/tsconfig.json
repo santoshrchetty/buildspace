@@ -34,5 +34,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "src/engine/tools/__tests__", "src/engine/__tests__", "src/engine/tools/saved"]
 }

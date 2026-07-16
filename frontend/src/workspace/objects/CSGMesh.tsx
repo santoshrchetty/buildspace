@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import * as THREE from 'three';
+import { useEditorStore } from '@/store';
 import type { CSGObject } from '@/types';
 
 interface Props {
@@ -11,7 +12,11 @@ interface Props {
 }
 
 export function CSGMesh({ data, isSelected, onSelect }: Props) {
+  const materials = useEditorStore((s) => s.scene.materials);
+  const matDef = materials.find((m) => m.id === data.materialId);
+
   const geometry = useMemo(() => {
+    if (!data.vertices || data.vertices.length < 9) return null;
     const geom = new THREE.BufferGeometry();
     geom.setAttribute('position', new THREE.Float32BufferAttribute(data.vertices, 3));
     if (data.normals && data.normals.length === data.vertices.length) {
@@ -24,6 +29,8 @@ export function CSGMesh({ data, isSelected, onSelect }: Props) {
     return geom;
   }, [data.vertices, data.normals]);
 
+  if (!geometry) return null;
+
   return (
     <mesh
       geometry={geometry}
@@ -34,7 +41,11 @@ export function CSGMesh({ data, isSelected, onSelect }: Props) {
       userData={{ objectId: data.id }}
     >
       <meshStandardMaterial
-        color={isSelected ? '#60a5fa' : '#94a3b8'}
+        color={isSelected ? '#60a5fa' : (matDef?.color ?? '#94a3b8')}
+        roughness={matDef?.roughness ?? 0.5}
+        metalness={matDef?.metalness ?? 0}
+        transparent={(matDef?.opacity ?? 1) < 1}
+        opacity={matDef?.opacity ?? 1}
         side={THREE.DoubleSide}
       />
     </mesh>

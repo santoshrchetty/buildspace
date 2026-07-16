@@ -5,7 +5,7 @@ import { useThree } from '@react-three/fiber';
 import { useEditorStore } from '@/store';
 import { TOOLS } from '@/constants';
 import * as THREE from 'three';
-import type { WallObject, FloorObject, PrimitiveObject, ProfileObject, CSGObject, OpeningObject } from '@/types';
+import type { WallObject, FloorObject, PrimitiveObject, ProfileObject, CSGObject, OpeningObject, GroupObject } from '@/types';
 import { WallMesh } from './objects/WallMesh';
 import { PrimitiveMesh } from './objects/PrimitiveMesh';
 import { FloorMesh } from './objects/FloorMesh';
@@ -27,16 +27,15 @@ export function SceneObjects() {
         if (!obj.visible) return null;
         const isSelected = selectedIds.includes(obj.id);
         const onSelect = (evt?: { ctrlKey?: boolean; metaKey?: boolean }) => {
-          if (activeTool === TOOLS.SELECT || activeTool === TOOLS.MOVE) {
-            if (evt && (evt.ctrlKey || evt.metaKey)) {
-              if (isSelected) {
-                selectMultiple(selectedIds.filter((id) => id !== obj.id));
-              } else {
-                selectMultiple([...selectedIds, obj.id]);
-              }
+          // Allow selection from any tool
+          if (evt && (evt.ctrlKey || evt.metaKey)) {
+            if (isSelected) {
+              selectMultiple(selectedIds.filter((id) => id !== obj.id));
             } else {
-              select(obj.id);
+              selectMultiple([...selectedIds, obj.id]);
             }
+          } else {
+            select(obj.id);
           }
         };
 
@@ -61,7 +60,8 @@ export function SceneObjects() {
           case 'window':
           case 'sliding-door':
             return <OpeningMesh key={obj.id} data={obj as OpeningObject} isSelected={isSelected} onSelect={onSelect} />;
-          default:
+          case 'group':
+            // Groups have no geometry — children are rendered independently
             return null;
         }
       })}

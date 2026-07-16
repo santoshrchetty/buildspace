@@ -6,8 +6,10 @@ import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { v4 as uuid } from 'uuid';
 import { useEditorStore } from '@/store';
+import { usePlaneStore } from '@/store/planeStore';
 import { EDITOR } from '@/constants';
 import { findEnclosingFace } from '@/engine/faceFinder';
+import { planeFromType, worldToUV, uvToWorld } from '@/engine/sketchPlane';
 import type { ProfileObject } from '@/types';
 
 export function FaceTool() {
@@ -15,6 +17,7 @@ export function FaceTool() {
   const objects = useEditorStore((s) => s.scene.objects);
   const addObject = useEditorStore((s) => s.addObject);
   const snapEnabled = useEditorStore((s) => s.scene.settings.snapEnabled);
+  const { planeType, offset } = usePlaneStore();
   const planeRef = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
   const raycaster = useRef(new THREE.Raycaster());
 
@@ -36,24 +39,32 @@ export function FaceTool() {
       z = Math.round(z / EDITOR.SNAP_INCREMENT) * EDITOR.SNAP_INCREMENT;
     }
 
-    const seedPoint: [number, number] = [x, z];
-    const polygon = findEnclosingFace(objects, seedPoint);
-    if (!polygon || polygon.length < 3) return;
+    const sketchPlane = planeFromType(planeType, offset);
+    const seedWorld: [number, number, number] = [x, hit.y, z];
+    const result = findEnclosingFace(objects, seedWorld, sketchPlane);
+    if (!result || result.world.length < 3) return;
 
-    // Compute centroid and make points relative
-    const cx = polygon.reduce((s, p) => s + p[0], 0) / polygon.length;
-    const cz = polygon.reduce((s, p) => s + p[1], 0) / polygon.length;
-    const relPoints: [number, number][] = polygon.map((p) => [p[0] - cx, p[1] - cz]);
+    // Store as world-coordinate profile
+    const verts = result.world;
+    const cx = verts.reduce((s, p) => s + p[0], 0) / verts.length;
+    const cy = verts.reduce((s, p) => s + p[1], 0) / verts.length;
+    const cz2 = verts.reduce((s, p) => s + p[2], 0) / verts.length;
+
+    // UV-relative points for legacy compat
+    const centerUV = worldToUV([cx, cy, cz2], sketchPlane);
+    const relPoints: [number, number][] = result.uv.map(p => [p[0] - centerUV[0], p[1] - centerUV[1]]);
 
     const obj: ProfileObject = {
       id: uuid(),
       type: 'profile',
       shape: 'polygon',
       name: 'Face',
-      position: [cx, 0, cz],
+      position: [cx, cy, cz2],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
       points: relPoints,
+      verticesWorld: verts,
+      plane: sketchPlane,
       closed: true,
       extrudeHeight: 0,
       visible: true,

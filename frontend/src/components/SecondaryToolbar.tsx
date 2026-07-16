@@ -109,12 +109,12 @@ export function SecondaryToolbar() {
   const [openGroup, setOpenGroup] = useState<string | null>(null);
 
   return (
-    <div className="absolute top-11 left-0 right-0 h-8 bg-[#252525] border-b border-[#2e2e2e] flex items-center px-2 gap-0.5 z-40">
+    <div className="absolute top-11 left-0 right-0 h-8 bg-[#ebebeb] border-b border-[#d0d0d0] flex items-center px-2 gap-0.5 z-40 shadow-sm">
       {/* Undo / Redo / Delete */}
       <SecBtn icon={Undo2} label="Undo" onClick={undo} />
       <SecBtn icon={Redo2} label="Redo" onClick={redo} />
       <SecBtn icon={Trash2} label="Delete" onClick={() => selectedId && deleteObject(selectedId)} disabled={!selectedId} />
-      <div className="w-px h-4 bg-[#3e3e3e] mx-1 shrink-0" />
+      <div className="w-px h-4 bg-[#c8c8c8] mx-1 shrink-0" />
 
       {/* Tool groups */}
       {toolGroups.map((group) => {
@@ -127,7 +127,7 @@ export function SecondaryToolbar() {
               className={`h-6 px-1.5 flex items-center gap-0.5 rounded text-[10px] transition-all ${
                 activeInGroup
                   ? 'bg-blue-600 text-white'
-                  : 'text-[#ccc] hover:bg-[#333] hover:text-white'
+                  : 'text-[#444] hover:bg-[#ddd] hover:text-[#111]'
               }`}
             >
               <ActiveIcon size={12} strokeWidth={activeInGroup ? 2.5 : 1.8} />
@@ -139,7 +139,7 @@ export function SecondaryToolbar() {
             {openGroup === group.label && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setOpenGroup(null)} />
-                <div className="absolute top-full left-0 mt-1 bg-[#1e1e1e] border border-[#3e3e3e] rounded-lg shadow-xl z-50 py-1 min-w-[140px]">
+                <div className="absolute top-full left-0 mt-1 bg-white border border-[#d0d0d0] rounded-lg shadow-xl z-50 py-1 min-w-[140px]">
                   {group.tools.map((tool) => {
                     const Icon = tool.icon;
                     const isActive = activeTool === tool.id;
@@ -150,7 +150,7 @@ export function SecondaryToolbar() {
                           className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-all ${
                             isActive
                               ? 'bg-blue-600 text-white'
-                              : 'text-[#ccc] hover:bg-[#333] hover:text-white'
+                              : 'text-[#333] hover:bg-[#f0f0f0] hover:text-[#111]'
                           }`}
                         >
                           <Icon size={13} />
@@ -178,12 +178,12 @@ function SecBtn({ icon: Icon, label, onClick, disabled }: {
         onClick={onClick}
         disabled={disabled}
         className={`h-6 w-6 flex items-center justify-center rounded transition-all ${
-          disabled ? 'text-[#555] cursor-not-allowed' : 'text-[#ccc] hover:bg-[#333] hover:text-white'
+          disabled ? 'text-[#bbb] cursor-not-allowed' : 'text-[#555] hover:bg-[#ddd] hover:text-[#111]'
         }`}
       >
         <Icon size={12} />
       </button>
-      <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 px-2 py-0.5 bg-[#111] text-white text-[10px] rounded shadow-lg whitespace-nowrap pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 px-2 py-0.5 bg-white border border-[#d0d0d0] text-[#222] text-[10px] rounded shadow-md whitespace-nowrap pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">
         {label}
       </div>
     </div>

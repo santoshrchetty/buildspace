@@ -35,6 +35,7 @@ import {
   PanelLeftOpen,
   ImagePlus,
   CookingPot,
+  Crosshair,
 } from 'lucide-react';
 import { useEditorStore } from '@/store';
 import { TOOLS } from '@/constants';
@@ -73,7 +74,8 @@ const toolButtons: ToolDef[] = [
   { id: TOOLS.DOOR, label: 'Door', shortcut: 'D', icon: DoorOpen, description: 'Place door on wall' },
   { id: TOOLS.WINDOW, label: 'Window', shortcut: 'I', icon: PanelTop, description: 'Place window on wall' },
   { id: TOOLS.ROOM, label: 'Room', shortcut: 'Q', icon: Home, description: 'Draw complete room (walls + floor)' },
-  { id: TOOLS.COPY, label: 'Copy', shortcut: 'K', icon: Copy, description: 'Duplicate object (1-9 for array)' },
+  { id: TOOLS.COPY, label: 'Copy', shortcut: '9', icon: Copy, description: 'Duplicate object (1-9 for array)' },
+  { id: TOOLS.VERTEX, label: 'Vertex', shortcut: 'K', icon: Crosshair, description: 'Edit individual vertices' },
   { id: TOOLS.OFFSET, label: 'Offset', shortcut: 'U', icon: GitBranchPlus, description: 'Create parallel offset' },
   { id: TOOLS.PUSHPULL, label: 'Pull', shortcut: 'Z', icon: Grab, description: 'Pull face outward to extrude' },
   { id: TOOLS.PUSH, label: 'Push', shortcut: '8', icon: Grab, description: 'Push face inward to cut pocket' },
@@ -99,7 +101,7 @@ export function Toolbar() {
   return (
     <>
       {/* ── Desktop/Tablet: vertical left sidebar ── */}
-      <div className="hidden sm:flex absolute top-[75px] left-0 bottom-0 w-[52px] bg-[#1e1e1e] border-r border-[#2e2e2e] flex-col items-center py-2 gap-0.5 z-10 overflow-y-auto overflow-x-hidden">
+      <div className="hidden sm:flex absolute top-[75px] left-0 bottom-0 w-[52px] bg-[#f5f5f5] border-r border-[#d0d0d0] flex-col items-center py-2 gap-0.5 z-10 overflow-y-auto overflow-x-hidden shadow-sm">
         {config.ui.showHistory && (
           <>
             <ToolBtn icon={Undo2} tip="Undo (Ctrl+Z)" onClick={undo} />
@@ -117,17 +119,17 @@ export function Toolbar() {
                 <button
                   onClick={() => setTool(tool.id)}
                   className={`w-10 h-10 flex items-center justify-center rounded transition-all ${isActive
-                      ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/40'
-                      : 'text-white hover:bg-[#2a2a2a]'
+                      ? 'bg-blue-600 text-white shadow shadow-blue-200'
+                      : 'text-[#444] hover:bg-[#e0e0e0] hover:text-[#111]'
                     }`}
                 >
                   <Icon size={18} strokeWidth={isActive ? 2.5 : 1.8} />
                 </button>
                 {config.ui.tooltips !== 'never' && (
-                  <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-[#111] border border-[#333] text-white text-xs rounded shadow-xl whitespace-nowrap pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <div className="font-medium">{tool.label}</div>
-                    <div className="text-[#666] text-[10px]">{tool.description}</div>
-                    <div className="text-[#555] text-[10px] mt-0.5">Key: {tool.shortcut}</div>
+                  <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-white border border-[#d0d0d0] text-[#222] text-xs rounded shadow-lg whitespace-nowrap pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="font-medium text-[#222]">{tool.label}</div>
+                    <div className="text-[#888] text-[10px]">{tool.description}</div>
+                    <div className="text-[#aaa] text-[10px] mt-0.5">Key: {tool.shortcut}</div>
                   </div>
                 )}
               </div>
@@ -137,7 +139,7 @@ export function Toolbar() {
       </div>
 
       {/* ── Mobile: horizontal bottom toolbar ── */}
-      <div className="sm:hidden absolute bottom-0 left-0 right-0 h-16 bg-[#1e1e1e] border-t border-[#2e2e2e] flex items-center z-20 overflow-x-auto overflow-y-hidden px-2 gap-1 safe-bottom">
+      <div className="sm:hidden absolute bottom-0 left-0 right-0 h-16 bg-[#f5f5f5] border-t border-[#d0d0d0] flex items-center z-20 overflow-x-auto overflow-y-hidden px-2 gap-1 safe-bottom">
         {config.ui.showHistory && (
           <>
             <MobileToolBtn icon={Undo2} label="Undo" active={false} onClick={undo} />
@@ -163,7 +165,7 @@ export function Toolbar() {
 }
 
 function Divider() {
-  return <div className="w-7 h-px bg-[#2e2e2e] my-1 shrink-0" />;
+  return <div className="w-7 h-px bg-[#d0d0d0] my-1 shrink-0" />;
 }
 
 function ToolBtn({ icon: Icon, tip, onClick, danger, disabled }: {
@@ -174,14 +176,14 @@ function ToolBtn({ icon: Icon, tip, onClick, danger, disabled }: {
       <button
         onClick={onClick}
         disabled={disabled}
-        className={`w-9 h-9 flex items-center justify-center rounded transition-all ${disabled ? 'text-[#444] cursor-not-allowed'
-            : danger ? 'text-white hover:text-red-400 hover:bg-[#2a2a2a]'
-              : 'text-white hover:bg-[#2a2a2a]'
+        className={`w-9 h-9 flex items-center justify-center rounded transition-all ${disabled ? 'text-[#bbb] cursor-not-allowed'
+            : danger ? 'text-[#555] hover:text-red-500 hover:bg-[#e8e8e8]'
+              : 'text-[#444] hover:bg-[#e0e0e0] hover:text-[#111]'
           }`}
       >
         <Icon size={15} />
       </button>
-      <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2 py-1 bg-[#111] border border-[#333] text-white text-xs rounded shadow-xl whitespace-nowrap pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2 py-1 bg-white border border-[#d0d0d0] text-[#222] text-xs rounded shadow-lg whitespace-nowrap pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">
         {tip}
       </div>
     </div>
@@ -196,10 +198,10 @@ function MobileToolBtn({ icon: Icon, label, active, onClick, danger, disabled }:
       onClick={onClick}
       disabled={disabled}
       className={`shrink-0 w-11 h-11 flex flex-col items-center justify-center gap-0.5 rounded-lg transition-all ${
-        disabled ? 'text-[#444] cursor-not-allowed'
+        disabled ? 'text-[#bbb] cursor-not-allowed'
           : active ? 'bg-blue-600 text-white'
-          : danger ? 'text-[#aaa] active:text-red-400 active:bg-[#2a2a2a]'
-          : 'text-[#aaa] active:text-white active:bg-[#2a2a2a]'
+          : danger ? 'text-[#666] active:text-red-500 active:bg-[#e0e0e0]'
+          : 'text-[#444] active:text-[#111] active:bg-[#e0e0e0]'
       }`}
     >
       <Icon size={18} strokeWidth={active ? 2.5 : 1.8} />

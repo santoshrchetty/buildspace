@@ -44,8 +44,8 @@ export function ViewControls() {
   }
 
   return (
-    <div className="border-b border-[#2e2e2e] p-2">
-      <div className="text-[10px] text-[#555] uppercase tracking-widest font-medium mb-2 px-1">View</div>
+    <div className="border-b border-[#d8d8d8] p-2">
+      <div className="text-[10px] text-[#888] uppercase tracking-widest font-medium mb-2 px-1">View</div>
       <div className="grid grid-cols-4 gap-1">
         {views.map((v) => {
           const Icon = v.icon;
@@ -57,13 +57,13 @@ export function ViewControls() {
                 className={`w-full flex flex-col items-center gap-0.5 py-1.5 rounded transition-all ${
                   isActive
                     ? 'bg-blue-600 text-white'
-                    : 'text-[#666] hover:text-white hover:bg-[#2a2a2a]'
+                    : 'text-[#555] hover:text-[#111] hover:bg-[#e0e0e0]'
                 }`}
               >
                 <Icon size={13} strokeWidth={isActive ? 2.5 : 1.8} />
                 <span className="text-[9px] leading-tight">{v.label}</span>
               </button>
-              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2 py-1 bg-[#111] border border-[#333] text-white text-[10px] rounded shadow-xl whitespace-nowrap pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">
+              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2 py-1 bg-white border border-[#d0d0d0] text-[#222] text-[10px] rounded shadow-md whitespace-nowrap pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">
                 {v.description}
               </div>
             </div>

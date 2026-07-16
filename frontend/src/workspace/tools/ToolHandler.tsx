@@ -31,6 +31,7 @@ import { ImportImageTool } from './ImportImageTool';
 import { KitchenTool } from './KitchenTool';
 import { FaceJoinTool } from './FaceJoinTool';
 import { FilletChamferTool } from './FilletChamferTool';
+import { VertexTool } from './VertexTool';
 
 export function ToolHandler() {
   const activeTool = useEditorStore((s) => s.activeTool);
@@ -100,6 +101,8 @@ export function ToolHandler() {
       return <FilletChamferTool mode="fillet" />;
     case TOOLS.CHAMFER:
       return <FilletChamferTool mode="chamfer" />;
+    case TOOLS.VERTEX:
+      return <VertexTool />;
     case TOOLS.SELECT:
     default:
       return <SelectTool />;

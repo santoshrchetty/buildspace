@@ -2,26 +2,49 @@
 
 import { useRef, useState, useEffect } from 'react';
 import { useThree } from '@react-three/fiber';
-import { Line } from '@react-three/drei';
+import { Line, Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { v4 as uuid } from 'uuid';
 import { useEditorStore } from '@/store';
 import { EDITOR } from '@/constants';
-import { snapToEndpoint } from '@/engine/endpointSnap';
+import { snapTo2D } from '@/engine/endpointSnap';
 import { drawState, notifyDrawState } from '@/components/ToolOptions';
+import { FirstPointPrompt } from '@/components/FirstPointPrompt';
+import { usePlaneStore } from '@/store/planeStore';
 import type { ProfileObject } from '@/types';
 import { createCircleProfile } from '@/engine/profile2d';
+import { planeFromType, uvToWorld } from '@/engine/sketchPlane';
 
 export function CircleTool() {
   const { camera, gl } = useThree();
   const addObject = useEditorStore((s) => s.addObject);
   const objects = useEditorStore((s) => s.scene.objects);
   const snapEnabled = useEditorStore((s) => s.scene.settings.snapEnabled);
-  const [center, setCenter] = useState<[number, number] | null>(null);
-  const [radius, setRadius] = useState(0);
-  const planeRef = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
+  const { planeType, offset, threePlane } = usePlaneStore();
+  const planeRef = useRef(threePlane);
   const raycaster = useRef(new THREE.Raycaster());
 
+  useEffect(() => { planeRef.current = threePlane; }, [threePlane]);
+
+  let planeRotation: [number, number, number] = [-Math.PI / 2, 0, 0];
+  let planePosition: [number, number, number] = [0, offset, 0];
+
+  if (planeType === 'xz') {
+    planeRotation = [0, 0, 0];
+    planePosition = [0, 0, offset];
+  } else if (planeType === 'yz') {
+    planeRotation = [0, Math.PI / 2, 0];
+    planePosition = [offset, 0, 0];
+  }
+
+  function to3D(u: number, v: number): [number, number, number] {
+    if (planeType === 'xz') return [u, v, offset + 0.02];
+    if (planeType === 'yz') return [offset + 0.02, v, u];
+    return [u, offset + 0.02, v];
+  }
+  const [center, setCenter] = useState<[number, number] | null>(null);
+  const [radius, setRadius] = useState(0);
+  const [showPrompt, setShowPrompt] = useState(true);
   // Check for overrides from panel
   useEffect(() => {
     const interval = setInterval(() => {
@@ -60,18 +83,34 @@ export function CircleTool() {
     raycaster.current.setFromCamera(mouse, camera);
     const hit = new THREE.Vector3();
     if (!raycaster.current.ray.intersectPlane(planeRef.current, hit)) return null;
-    let x = hit.x, z = hit.z;
+
+    let x = hit.x, y = hit.y, z = hit.z;
     if (snapEnabled) {
       x = Math.round(x / EDITOR.SNAP_INCREMENT) * EDITOR.SNAP_INCREMENT;
+      y = Math.round(y / EDITOR.SNAP_INCREMENT) * EDITOR.SNAP_INCREMENT;
       z = Math.round(z / EDITOR.SNAP_INCREMENT) * EDITOR.SNAP_INCREMENT;
-      const ep = snapToEndpoint([x, z], objects);
-      if (ep) return ep;
     }
-    return [x, z];
+
+    let u = x;
+    let v = z;
+    if (planeType === 'xz') {
+      u = x;
+      v = y;
+    } else if (planeType === 'yz') {
+      u = z;
+      v = y;
+    }
+
+    if (snapEnabled) {
+      const snap = snapTo2D([u, v], objects);
+      if (snap) return snap.point;
+    }
+    return [u, v];
   }
 
   function handlePointerDown(e: { stopPropagation: () => void; nativeEvent: PointerEvent }) {
     e.stopPropagation();
+    setShowPrompt(false);
     const pt = getGroundPoint(e.nativeEvent);
     if (!pt) return;
 
@@ -106,16 +145,38 @@ export function CircleTool() {
     const profile2d = createCircleProfile(0, 0, r);
     profile2d.id = uuid();
 
+    const plane = planeFromType(planeType, offset);
+    const centerWorld = uvToWorld(c[0], c[1], plane);
+
+    const center3D = to3D(c[0], c[1]);
+    if (planeType === 'xz') center3D[2] -= 0.02;
+    else if (planeType === 'yz') center3D[0] -= 0.02;
+    else center3D[1] -= 0.02;
+
+    let rotation: [number, number, number] = [0, 0, 0];
+    if (planeType === 'xz') rotation = [Math.PI / 2, 0, 0];
+    else if (planeType === 'yz') rotation = [Math.PI / 2, Math.PI / 2, 0];
+
+    // Generate world-space boundary vertices for the circle
+    const segs = 32;
+    const verticesWorld: [number, number, number][] = [];
+    for (let i = 0; i < segs; i++) {
+      const angle = (i / segs) * Math.PI * 2;
+      verticesWorld.push(uvToWorld(c[0] + Math.cos(angle) * r, c[1] + Math.sin(angle) * r, plane));
+    }
+
     const obj: ProfileObject = {
       id: uuid(),
       type: 'profile',
       shape: 'circle',
       name: 'Circle',
-      position: [c[0], 0, c[1]],
-      rotation: [0, 0, 0],
+      position: center3D,
+      rotation,
       scale: [1, 1, 1],
       radius: r,
-      segments: 32,
+      segments: segs,
+      verticesWorld,
+      plane,
       extrudeHeight: 0,
       visible: true,
       locked: false,
@@ -130,18 +191,36 @@ export function CircleTool() {
     const segs = 32;
     for (let i = 0; i <= segs; i++) {
       const angle = (i / segs) * Math.PI * 2;
-      previewPoints.push([
-        center[0] + Math.cos(angle) * radius,
-        0.02,
-        center[1] + Math.sin(angle) * radius,
-      ]);
+      const u = center[0] + Math.cos(angle) * radius;
+      const v = center[1] + Math.sin(angle) * radius;
+      previewPoints.push(to3D(u, v));
     }
   }
 
   return (
     <>
+      {showPrompt && !center && (
+        <Html center position={[0, 0, 0]} style={{ width: '100vw', height: '100vh', pointerEvents: 'none' }}>
+          <FirstPointPrompt
+            toolName="Circle"
+            hint="Enter the center point coordinates, or click on the canvas to place the center."
+            mode="center"
+            onConfirm={(x, z) => {
+              setCenter([x, z]);
+              drawState.startX = x;
+              drawState.startZ = z;
+              drawState.hasStart = true;
+              drawState.radius = 0;
+              notifyDrawState();
+              setShowPrompt(false);
+            }}
+            onDismiss={() => setShowPrompt(false)}
+          />
+        </Html>
+      )}
       <mesh
-        rotation={[-Math.PI / 2, 0, 0]}
+        rotation={planeRotation}
+        position={planePosition}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
       >
@@ -150,7 +229,7 @@ export function CircleTool() {
       </mesh>
 
       {center && (
-        <mesh position={[center[0], 0.02, center[1]]}>
+        <mesh position={to3D(center[0], center[1])}>
           <sphereGeometry args={[0.08, 8, 8]} />
           <meshBasicMaterial color="#f59e0b" depthTest={false} />
         </mesh>

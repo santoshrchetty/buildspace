@@ -2,6 +2,7 @@ export const TOOLS = {
   SELECT: 'select',
   MOVE: 'move',
   ROTATE: 'rotate',
+  ORBIT: 'orbit',
   PAN: 'pan',
   WALL: 'wall',
   TRIM: 'trim',
@@ -33,6 +34,7 @@ export const TOOLS = {
   FACEJOIN: 'facejoin',
   FILLET: 'fillet',
   CHAMFER: 'chamfer',
+  VERTEX: 'vertex',
 } as const;
 
 export type ToolType = (typeof TOOLS)[keyof typeof TOOLS];

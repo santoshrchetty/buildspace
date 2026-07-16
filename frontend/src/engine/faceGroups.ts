@@ -3,6 +3,25 @@ import { v4 as uuid } from 'uuid';
 import earcut from 'earcut';
 import type { FaceGroup } from '@/types';
 
+// ─── Shared constants ─────────────────────────────────────────────────────────
+
+const QUANT = 100000;
+const DIST_EPS = 0.002;
+const AREA_EPS = 1e-10;
+
+// ─── Shared plane basis utility ───────────────────────────────────────────────
+
+/** Build a stable orthonormal tangent/bitangent basis for a given normal. */
+export function buildPlaneBasis(normal: THREE.Vector3): { tangent: THREE.Vector3; bitangent: THREE.Vector3 } {
+  const n = normal.clone().normalize();
+  const tangent = new THREE.Vector3();
+  if (Math.abs(n.z) < 0.9) tangent.crossVectors(n, new THREE.Vector3(0, 0, 1));
+  else tangent.crossVectors(n, new THREE.Vector3(0, 1, 0));
+  tangent.normalize();
+  const bitangent = new THREE.Vector3().crossVectors(n, tangent).normalize();
+  return { tangent, bitangent };
+}
+
 /**
  * Rebuild explicit face groups from a flat vertex buffer.
  * Groups connected triangles by normal+plane, extracts outer loop and holes.
@@ -22,14 +41,21 @@ export function buildFaceGroups(vertices: number[], retrangulate = true): FaceGr
     const v0 = new THREE.Vector3(vertices[base], vertices[base+1], vertices[base+2]);
     const v1 = new THREE.Vector3(vertices[base+3], vertices[base+4], vertices[base+5]);
     const v2 = new THREE.Vector3(vertices[base+6], vertices[base+7], vertices[base+8]);
-    const n = new THREE.Vector3().crossVectors(v1.clone().sub(v0), v2.clone().sub(v0)).normalize();
+    const cross = new THREE.Vector3().crossVectors(v1.clone().sub(v0), v2.clone().sub(v0));
+    // Skip degenerate triangles (zero area)
+    if (cross.lengthSq() < AREA_EPS) {
+      triNormals.push(new THREE.Vector3());
+      triPlaneD.push(0);
+      continue;
+    }
+    const n = cross.normalize();
     triNormals.push(n);
     triPlaneD.push(n.dot(v0));
   }
 
   // Build edge adjacency
   function vtxKey(x: number, y: number, z: number) {
-    return `${x.toFixed(4)},${y.toFixed(4)},${z.toFixed(4)}`;
+    return `${Math.round(x * QUANT)},${Math.round(y * QUANT)},${Math.round(z * QUANT)}`;
   }
   function edgeKey(a: string, b: string) {
     return a < b ? `${a}|${b}` : `${b}|${a}`;
@@ -61,11 +87,12 @@ export function buildFaceGroups(vertices: number[], retrangulate = true): FaceGr
     const refN = triNormals[seed];
     const refD = triPlaneD[seed];
     const group: number[] = [];
-    const queue = [seed];
+    const queue: number[] = [seed];
+    let head = 0;
     assigned[seed] = true;
 
-    while (queue.length > 0) {
-      const curr = queue.shift()!;
+    while (head < queue.length) {
+      const curr = queue[head++];
       group.push(curr);
 
       const base = curr * 9;
@@ -114,7 +141,7 @@ function extractLoops(
 ): { outerLoop: number[][]; holes: number[][][] } {
   // Find boundary edges (appear exactly once)
   function vtxKey(x: number, y: number, z: number) {
-    return `${x.toFixed(4)},${y.toFixed(4)},${z.toFixed(4)}`;
+    return `${Math.round(x * QUANT)},${Math.round(y * QUANT)},${Math.round(z * QUANT)}`;
   }
   function edgeKeyFn(a: string, b: string) {
     return a < b ? `${a}|${b}` : `${b}|${a}`;
@@ -167,14 +194,14 @@ function extractLoops(
       for (let i = 0; i < boundaryEdges.length; i++) {
         if (used.has(i)) continue;
         const e = boundaryEdges[i];
-        if (dist3(e.a, last) < 0.002) { loop.push(e.b); used.add(i); found = true; break; }
-        else if (dist3(e.b, last) < 0.002) { loop.push(e.a); used.add(i); found = true; break; }
+        if (dist3(e.a, last) < DIST_EPS) { loop.push(e.b); used.add(i); found = true; break; }
+        else if (dist3(e.b, last) < DIST_EPS) { loop.push(e.a); used.add(i); found = true; break; }
       }
       if (!found) break;
     }
 
     // Remove closing duplicate
-    if (loop.length > 2 && dist3(loop[0], loop[loop.length - 1]) < 0.002) loop.pop();
+    if (loop.length > 2 && dist3(loop[0], loop[loop.length - 1]) < DIST_EPS) loop.pop();
     if (loop.length >= 3) loops.push(loop);
   }
 
@@ -201,14 +228,8 @@ function extractLoops(
 
 /** Signed area of a 3D polygon projected onto the plane defined by normal */
 function signedArea2D(loop: number[][], normal: THREE.Vector3): number {
-  // Build a 2D coordinate system on the face plane
-  const n = normal.clone().normalize();
-  let u = new THREE.Vector3(1, 0, 0);
-  if (Math.abs(n.dot(u)) > 0.9) u = new THREE.Vector3(0, 1, 0);
-  const tangent = new THREE.Vector3().crossVectors(n, u).normalize();
-  const bitangent = new THREE.Vector3().crossVectors(n, tangent).normalize();
+  const { tangent, bitangent } = buildPlaneBasis(normal);
 
-  // Project loop to 2D
   let area = 0;
   for (let i = 0; i < loop.length; i++) {
     const j = (i + 1) % loop.length;
@@ -293,12 +314,7 @@ export function rebuildMeshWithFaces(inputVertices: number[], inputNormals: numb
 
 /** Triangulate a face polygon with holes using earcut, returning flat vertex array */
 function triangulateFaceWithHoles(outerLoop: number[][], holes: number[][][], normal: THREE.Vector3): number[] | null {
-  // Build 2D coordinate system on the face plane
-  const n = normal.clone().normalize();
-  let u = new THREE.Vector3(1, 0, 0);
-  if (Math.abs(n.dot(u)) > 0.9) u = new THREE.Vector3(0, 1, 0);
-  const tangent = new THREE.Vector3().crossVectors(n, u).normalize();
-  const bitangent = new THREE.Vector3().crossVectors(n, tangent).normalize();
+  const { tangent, bitangent } = buildPlaneBasis(normal);
 
   // Project all points to 2D
   const coords2d: number[] = [];

@@ -2,11 +2,12 @@
 
 import { useRef, useState } from 'react';
 import { useThree } from '@react-three/fiber';
-import { Line } from '@react-three/drei';
+import { Line, Html } from '@react-three/drei';
 import { v4 as uuid } from 'uuid';
 import * as THREE from 'three';
 import { useEditorStore } from '@/store';
 import { EDITOR } from '@/constants';
+import { FirstPointPrompt } from '@/components/FirstPointPrompt';
 import type { FloorObject } from '@/types';
 
 export function FloorTool() {
@@ -15,6 +16,7 @@ export function FloorTool() {
   const snapEnabled = useEditorStore((s) => s.scene.settings.snapEnabled);
   const [points, setPoints] = useState<[number, number][]>([]);
   const [preview, setPreview] = useState<[number, number] | null>(null);
+  const [showPrompt, setShowPrompt] = useState(true);
   const planeRef = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
   const raycaster = useRef(new THREE.Raycaster());
 
@@ -40,6 +42,7 @@ export function FloorTool() {
 
   function handlePointerDown(e: { stopPropagation: () => void; nativeEvent: PointerEvent }) {
     e.stopPropagation();
+    setShowPrompt(false);
     const point = getGroundPoint(e.nativeEvent);
     if (!point) return;
 
@@ -78,6 +81,7 @@ export function FloorTool() {
     addObject(floor);
     setPoints([]);
     setPreview(null);
+    setShowPrompt(true);
   }
 
   function handlePointerMove(e: { nativeEvent: PointerEvent }) {
@@ -93,6 +97,21 @@ export function FloorTool() {
 
   return (
     <>
+      {showPrompt && points.length === 0 && (
+        <Html center position={[0, 0, 0]} style={{ width: '100vw', height: '100vh', pointerEvents: 'none' }}>
+          <FirstPointPrompt
+            toolName="Floor"
+            hint="Enter the first corner coordinates, or click on the canvas. Add 3+ points then double-click or click near first point to close."
+            mode="corner"
+            onConfirm={(x, z) => {
+              setPoints([[x, z]]);
+              setShowPrompt(false);
+            }}
+            onDismiss={() => setShowPrompt(false)}
+          />
+        </Html>
+      )}
+
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0, 0]}

@@ -22,12 +22,15 @@ export function MoveTool() {
   const selectedId = useEditorStore((s) => s.selectedId);
   const objects = useEditorStore((s) => s.scene.objects);
   const updateObject = useEditorStore((s) => s.updateObject);
+  const updateObjectSilent = useEditorStore((s) => s.updateObjectSilent);
+  const commitHistory = useEditorStore((s) => s.commitHistory);
 
   const [phase, setPhase] = useState<Phase>('idle');
   const [dragAxis, setDragAxis] = useState<THREE.Vector3 | null>(null);
   const [dragStart, setDragStart] = useState<THREE.Vector3 | null>(null);
   const [startPos, setStartPos] = useState<[number, number, number] | null>(null);
   const [sourceAnchor, setSourceAnchor] = useState<AnchorPoint | null>(null);
+  const childStartPositions = useRef<Map<string, [number, number, number]>>(new Map());
   const sourceObjectRef = useRef<THREE.Object3D | null>(null);
   const raycaster = useRef(new THREE.Raycaster());
 
@@ -55,10 +58,26 @@ export function MoveTool() {
         startPos![1] + delta.y,
         startPos![2] + delta.z,
       ];
-      updateObject(selectedId!, { position: newPos });
+      // If it's a group, move all children from their captured start positions
+      const sel = objects.find((o) => o.id === selectedId);
+      if (sel?.type === 'group') {
+        const grp = sel as import('@/types').GroupObject;
+        for (const cid of grp.childIds) {
+          const childStart = childStartPositions.current.get(cid);
+          if (childStart) {
+            updateObjectSilent(cid, { position: [
+              childStart[0] + delta.x,
+              childStart[1] + delta.y,
+              childStart[2] + delta.z,
+            ]});
+          }
+        }
+      }
+      updateObjectSilent(selectedId!, { position: newPos });
     }
 
     function onPointerUp() {
+      commitHistory();
       setPhase('idle');
       setDragAxis(null);
       setDragStart(null);
@@ -106,6 +125,18 @@ export function MoveTool() {
     e.stopPropagation();
     const axis = new THREE.Vector3(...direction);
     const origin = new THREE.Vector3(...arrowPos);
+    // Capture child start positions to avoid drift from stale closure
+    if (selected.type === 'group') {
+      const grp = selected as import('@/types').GroupObject;
+      childStartPositions.current = new Map(
+        grp.childIds.map((cid) => {
+          const child = objects.find((o) => o.id === cid);
+          return [cid, child ? [...child.position] as [number, number, number] : [0, 0, 0]];
+        })
+      );
+    } else {
+      childStartPositions.current = new Map();
+    }
     setDragAxis(axis);
     setDragStart(origin);
     setStartPos(selected.position);
@@ -132,9 +163,8 @@ export function MoveTool() {
   }
 
   function handlePointerDown(e: { stopPropagation: () => void; nativeEvent: PointerEvent }) {
-    if (!selectedId || !selected) return;
-
     if (phase === 'pick-source') {
+      if (!selectedId || !selected) return;
       const hits = raycast(e.nativeEvent, (obj) => obj.userData?.objectId === selectedId);
       if (hits.length === 0) return;
       e.stopPropagation();
@@ -143,6 +173,7 @@ export function MoveTool() {
       sourceObjectRef.current = hits[0].object;
       setPhase('navigate-and-pick-target');
     } else if (phase === 'navigate-and-pick-target') {
+      if (!selectedId || !selected) return;
       const hits = raycast(e.nativeEvent, (obj) => {
         const id = obj.userData?.objectId;
         return id && id !== selectedId;
@@ -159,6 +190,17 @@ export function MoveTool() {
       );
       updateObject(selectedId, { position: newPos });
       reset();
+    } else {
+      // In idle phase, try to select an object by clicking
+      const hits = raycast(e.nativeEvent);
+      if (hits.length > 0) {
+        const hitId = hits[0].object.userData?.objectId;
+        if (hitId) {
+          e.stopPropagation();
+          const selectFn = useEditorStore.getState().select;
+          selectFn(hitId);
+        }
+      }
     }
   }
 
@@ -182,6 +224,15 @@ export function MoveTool() {
         <planeGeometry args={[100, 100]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
+
+      {/* Position display for selected object */}
+      {selected && phase === 'idle' && (
+        <Html position={selected.position} center style={{ pointerEvents: 'none' }}>
+          <div className="bg-black/80 text-white text-[10px] px-2 py-1 rounded whitespace-nowrap -translate-y-8">
+            x:{selected.position[0].toFixed(2)} y:{selected.position[1].toFixed(2)} z:{selected.position[2].toFixed(2)}
+          </div>
+        </Html>
+      )}
 
       {/* Face arrows on selected object */}
       {phase === 'idle' && selectedId && selected && (

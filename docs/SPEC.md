@@ -1,7 +1,7 @@
 # RoomCraft — Technical Specification
 
-**Version:** 0.2.0 (Phase 1 MVP)
-**Last Updated:** 2025-05
+**Version:** 0.4.0 (Phase 2 In Progress)
+**Last Updated:** 2025-06
 
 ---
 
@@ -11,7 +11,7 @@ RoomCraft is a cloud-based browser 3D workspace and room planning application in
 
 **Phase 1 Goal:** Deliver a lightweight SaaS MVP focused on simple room design, basic 3D modeling, cloud project storage, public sharing, and free-tier onboarding.
 
-**This is NOT a full CAD system.**
+**This is NOT a full CAD system — it is becoming one.**
 
 ### Core Priorities
 
@@ -246,10 +246,37 @@ frontend/src/
 
 | Module | Purpose |
 |--------|---------|
-| `snap.ts` | Raycast-based snapping: surface, corner, edge, face anchors with normals |
-| `endpointSnap.ts` | Proximity snap to existing geometry endpoints (walls, profiles, circles) |
-| `csg.ts` | Full BSP-tree CSG: union, subtract, intersect on BufferGeometry |
-| `faceFinder.ts` | Detect closed regions for face creation |
+| `snap.ts` | Raycast-based 3D snapping: surface, corner, edge, face anchors with normals |
+| `endpointSnap.ts` | 2D snap system: intersection > endpoint > midpoint > on-edge (priority chain) |
+| `inferenceLines.ts` | Axis-aligned dotted guide lines when cursor aligns with existing vertices |
+| `csg.ts` | BSP-tree CSG: union, subtract, intersect on BufferGeometry |
+| `bvhCsg.ts` | BVH-accelerated CSG subtract for fillet/chamfer operations |
+| `faceFinder.ts` | Planar graph face detection + auto-face creation on polygon close |
+| `wallJunctions.ts` | Wall intersection detection, junction classification, geometry trimming |
+| `profile2d.ts` | Edge-based 2D profile: line, arc, circle, chamfer, fillet edges + tessellation |
+| `boolean2d.ts` | 2D polygon boolean ops (union, difference, intersection) via polygon-clipping |
+| `edgeOps.ts` | 3D edge detection, chamfer/fillet application via BVH CSG |
+| `faceGroups.ts` | Build FaceGroup[] from flat triangle soup — normal clustering |
+| `profileConvert.ts` | Convert Profile2D ↔ ProfileObject |
+
+### 2D Snap Priority Chain
+
+| Priority | Type | Radius | Visual | Color |
+|---|---|---|---|---|
+| 0 | Intersection | 0.45m | Rotated square | Red `#e11d48` |
+| 1 | Endpoint | 0.40m | Circle | Green `#22c55e` |
+| 2 | Midpoint | 0.35m | Diamond | Amber `#f59e0b` |
+| 3 | On-edge | 0.25m | Triangle | Blue `#3b82f6` |
+
+### Wall Junction Types
+
+| Type | Description | Geometry effect |
+|------|-------------|----------------|
+| `CORNER` | Two wall endpoints meet | Both walls trimmed by half the other's thickness |
+| `T` | One endpoint meets another wall's body | Connecting wall trimmed, host wall unmodified |
+| `CROSS` | Two walls cross through each other | No trim — walls pass through (future: CSG cut) |
+| `OVERLAP` | Walls share a collinear segment | Flagged for cleanup |
+| `END` | Isolated wall endpoint | No trim |
 
 ---
 
@@ -257,10 +284,17 @@ frontend/src/
 
 | Component | Location | Purpose |
 |-----------|----------|---------|
-| Toolbar | Top-left | Tool buttons with lucide icons, tooltips, shortcuts |
-| ViewControls | Top-right | Camera view preset buttons |
-| DimensionPanel | Bottom-left | Manual input: position, rotation, scale, type-specific dims |
-| TouchActions | Bottom-center | Tablet action bar: Done, Cancel, Perp, Undo, Redo, Delete, Exit |
+| Toolbar | Left sidebar (desktop) / bottom (mobile) | All tool buttons with icons, tooltips, shortcuts |
+| SecondaryToolbar | Top bar | Tool groups as dropdowns (Draw, Modify, Boolean, Build, Tools) |
+| ViewControls | Right panel top | Camera view preset buttons (8 presets) |
+| OutlinerPanel | Right panel | Scene object list: visibility toggle, lock toggle, rename, delete, multi-select |
+| DimensionPanel | Right panel | Manual input: position, rotation, scale, type-specific dimensions |
+| ToolOptions | Right panel | Context-sensitive tool options (wall height/thickness, radius, etc.) |
+| PlanePicker | Floating | Active drawing plane selector (XZ/XY/YZ) + offset |
+| TouchActions | Bottom center | Tablet action bar: Done, Cancel, Undo, Redo, Delete |
+| ModeSwitcher | Top bar center | Switch between Pro/Student/School/Preschool modes |
+| FirstPointPrompt | Overlay | Coordinate input for first point of drawing tools |
+| Gimbal | Top-right 3D | Orientation cube (GizmoHelper) |
 
 ---
 

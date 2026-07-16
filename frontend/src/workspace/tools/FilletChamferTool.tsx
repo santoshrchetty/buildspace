@@ -133,7 +133,7 @@ export function FilletChamferTool({ mode = 'fillet' }: { mode?: Mode }) {
       setHoveredEdge({
         objectId: bestEdge.objectId,
         edgeIndex: bestEdge.edgeIndex,
-        midpoint: new THREE.Vector3(...bestEdge.midpoint)
+        midpoint: bestEdge.midpoint.clone()
       });
     }
   });

@@ -1,14 +1,17 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import { useThree } from '@react-three/fiber';
 import { Line, Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { v4 as uuid } from 'uuid';
 import { useEditorStore } from '@/store';
 import { EDITOR } from '@/constants';
+import { FirstPointPrompt } from '@/components/FirstPointPrompt';
+import { usePlaneStore } from '@/store/planeStore';
 import type { ProfileObject } from '@/types';
-import type { ArcEdge, Profile2D } from '@/engine/profile2d';
+import type { ArcEdge, Profile2D, Vertex2D } from '@/engine/profile2d';
+import { planeFromType, uvToWorld } from '@/engine/sketchPlane';
 
 type Phase = 'center' | 'radius' | 'sweep';
 
@@ -16,13 +19,39 @@ export function ArcTool() {
   const { camera, gl } = useThree();
   const addObject = useEditorStore((s) => s.addObject);
   const snapEnabled = useEditorStore((s) => s.scene.settings.snapEnabled);
+  const { planeType, offset, threePlane } = usePlaneStore();
+  const planeRef = useRef(threePlane);
+  const raycaster = useRef(new THREE.Raycaster());
+
   const [phase, setPhase] = useState<Phase>('center');
   const [center, setCenter] = useState<[number, number] | null>(null);
   const [radius, setRadius] = useState(0);
   const [startAngle, setStartAngle] = useState(0);
   const [sweepAngle, setSweepAngle] = useState(0);
-  const planeRef = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
-  const raycaster = useRef(new THREE.Raycaster());
+  const [showPrompt, setShowPrompt] = useState(true);
+
+  useEffect(() => { planeRef.current = threePlane; }, [threePlane]);
+
+  let planeRotation: [number, number, number] = [-Math.PI / 2, 0, 0];
+  let planePosition: [number, number, number] = [0, offset, 0];
+
+  if (planeType === 'xz') {
+    planeRotation = [0, 0, 0];
+    planePosition = [0, 0, offset];
+  } else if (planeType === 'yz') {
+    planeRotation = [0, Math.PI / 2, 0];
+    planePosition = [offset, 0, 0];
+  }
+
+  function to3D(u: number, v: number): [number, number, number] {
+    if (planeType === 'xz') {
+      return [u, v, offset + 0.02];
+    }
+    if (planeType === 'yz') {
+      return [offset + 0.02, v, u];
+    }
+    return [u, offset + 0.02, v];
+  }
 
   function getGroundPoint(e: PointerEvent): [number, number] | null {
     const rect = gl.domElement.getBoundingClientRect();
@@ -33,16 +62,29 @@ export function ArcTool() {
     raycaster.current.setFromCamera(mouse, camera);
     const hit = new THREE.Vector3();
     if (!raycaster.current.ray.intersectPlane(planeRef.current, hit)) return null;
-    let x = hit.x, z = hit.z;
+
+    let x = hit.x, y = hit.y, z = hit.z;
     if (snapEnabled) {
       x = Math.round(x / EDITOR.SNAP_INCREMENT) * EDITOR.SNAP_INCREMENT;
+      y = Math.round(y / EDITOR.SNAP_INCREMENT) * EDITOR.SNAP_INCREMENT;
       z = Math.round(z / EDITOR.SNAP_INCREMENT) * EDITOR.SNAP_INCREMENT;
     }
-    return [x, z];
+
+    let u = x;
+    let v = z;
+    if (planeType === 'xz') {
+      u = x;
+      v = y;
+    } else if (planeType === 'yz') {
+      u = z;
+      v = y;
+    }
+    return [u, v];
   }
 
   function handlePointerDown(e: { stopPropagation: () => void; nativeEvent: PointerEvent }) {
     e.stopPropagation();
+    setShowPrompt(false);
     const pt = getGroundPoint(e.nativeEvent);
     if (!pt) return;
 
@@ -84,39 +126,69 @@ export function ArcTool() {
     setRadius(0);
     setStartAngle(0);
     setSweepAngle(0);
+    setShowPrompt(true);
   }
 
   function createArc(c: [number, number], r: number, start: number, sweep: number) {
     const startPt: [number, number] = [Math.cos(start) * r, Math.sin(start) * r];
     const endPt: [number, number] = [Math.cos(start + sweep) * r, Math.sin(start + sweep) * r];
 
+    const vStart: Vertex2D = { id: uuid(), position: startPt };
+    const vEnd: Vertex2D = { id: uuid(), position: endPt };
+
     const arcEdge: ArcEdge = {
+      id: uuid(),
       type: 'arc',
-      start: startPt,
-      end: endPt,
+      startVertexId: vStart.id,
+      endVertexId: vEnd.id,
       center: [0, 0],
-      radius: r,
       clockwise: false,
     };
 
     const profile2d: Profile2D = {
       id: uuid(),
+      vertices: { [vStart.id]: vStart, [vEnd.id]: vEnd },
       edges: [arcEdge],
       closed: false,
       position: [c[0], c[1]],
     };
+
+    const plane = planeFromType(planeType, offset);
+
+    const center3D = to3D(c[0], c[1]);
+    if (planeType === 'xz') center3D[2] -= 0.02;
+    else if (planeType === 'yz') center3D[0] -= 0.02;
+    else center3D[1] -= 0.02;
+
+    let rotation: [number, number, number] = [0, 0, 0];
+    if (planeType === 'xz') {
+      rotation = [Math.PI / 2, 0, 0];
+    } else if (planeType === 'yz') {
+      rotation = [Math.PI / 2, Math.PI / 2, 0];
+    }
+
+    // Generate world-space arc boundary vertices
+    const segs = 32;
+    const verticesWorld: [number, number, number][] = [];
+    verticesWorld.push(uvToWorld(c[0], c[1], plane)); // center
+    for (let i = 0; i <= segs; i++) {
+      const angle = start + (i / segs) * sweep;
+      verticesWorld.push(uvToWorld(c[0] + Math.cos(angle) * r, c[1] + Math.sin(angle) * r, plane));
+    }
 
     const obj: ProfileObject = {
       id: uuid(),
       type: 'profile',
       shape: 'arc',
       name: 'Arc',
-      position: [c[0], 0, c[1]],
-      rotation: [0, 0, 0],
+      position: center3D,
+      rotation,
       scale: [1, 1, 1],
       radius: r,
       arcAngle: sweep,
       segments: 32,
+      verticesWorld,
+      plane,
       extrudeHeight: 0,
       closed: false,
       visible: true,
@@ -134,11 +206,9 @@ export function ArcTool() {
     const sweep = sweepAngle || 0.01;
     for (let i = 0; i <= segs; i++) {
       const angle = startAngle + (i / segs) * sweep;
-      previewPoints.push([
-        center[0] + Math.cos(angle) * radius,
-        0.02,
-        center[1] + Math.sin(angle) * radius,
-      ]);
+      const u = center[0] + Math.cos(angle) * radius;
+      const v = center[1] + Math.sin(angle) * radius;
+      previewPoints.push(to3D(u, v));
     }
   }
 
@@ -150,18 +220,34 @@ export function ArcTool() {
 
   return (
     <>
+      {showPrompt && phase === 'center' && !center && (
+        <Html center position={[0, 0, 0]} style={{ width: '100vw', height: '100vh', pointerEvents: 'none' }}>
+          <FirstPointPrompt
+            toolName="Arc"
+            hint="Enter the arc center coordinates, or click on the canvas to place it. Then set radius and sweep angle."
+            mode="center-arc"
+            onConfirm={(x, z) => {
+              setCenter([x, z]);
+              setPhase('radius');
+              setShowPrompt(false);
+            }}
+            onDismiss={() => setShowPrompt(false)}
+          />
+        </Html>
+      )}
+
       <mesh
-        rotation={[-Math.PI / 2, 0, 0]}
+        rotation={planeRotation}
+        position={planePosition}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        
       >
         <planeGeometry args={[100, 100]} />
         <meshBasicMaterial transparent opacity={0} />
       </mesh>
 
       {center && (
-        <mesh position={[center[0], 0.02, center[1]]}>
+        <mesh position={to3D(center[0], center[1])}>
           <sphereGeometry args={[0.08, 8, 8]} />
           <meshBasicMaterial color="#f59e0b" depthTest={false} />
         </mesh>

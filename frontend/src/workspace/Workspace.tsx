@@ -10,18 +10,21 @@ import { useMode } from '@/modes';
 import { SceneLights } from './SceneLights';
 import { SceneObjects } from './SceneObjects';
 import { ReferenceImage } from './objects/ReferenceImage';
-import { ToolHandler } from './tools/ToolHandler';
+
+
+
+import { CADEngine } from '@/engine/CADEngine';
 import type { ViewPreset } from '@/types';
 
 const VIEW_POSITIONS: Record<ViewPreset, [number, number, number]> = {
   isometric: [10, 10, 10],
-  top: [0, 15, 0],
+  top:    [0, 15, 0],
   bottom: [0, -15, 0],
-  front: [0, 0, 15],
-  back: [0, 0, -15],
-  left: [-15, 0, 0],
-  right: [15, 0, 0],
-  perspective: [0, 5, 10],
+  front:  [0, 0, 15],
+  back:   [0, 0, -15],
+  left:   [-15, 0, 0],
+  right:  [15, 0, 0],
+  perspective: [8, 8, 8],
 };
 
 function CameraController() {
@@ -53,6 +56,10 @@ function CameraController() {
   }, [view, mode, camera, isPreschool]);
 
   const isPan = activeTool === TOOLS.PAN;
+  const isOrbit = activeTool === TOOLS.ORBIT;
+  // Left-click freed for drawing tools; orbit on middle, pan on right
+  const drawingTools = ['line', 'simpleline', 'wall', 'rectangle', 'circle', 'arc', 'polyline', 'pushpull'];
+  const isDrawing = drawingTools.includes(activeTool);
 
   return (
     <OrbitControls
@@ -65,10 +72,16 @@ function CameraController() {
       autoRotateSpeed={0.5}
       mouseButtons={isPan
         ? { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN }
+        : isOrbit
+        ? { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN }
+        : isDrawing
+        ? { LEFT: undefined as any, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN }
         : { LEFT: undefined as any, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE }
       }
       touches={isPan
         ? { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }
+        : isOrbit
+        ? { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }
         : { ONE: undefined as any, TWO: THREE.TOUCH.DOLLY_ROTATE }
       }
     />
@@ -121,7 +134,10 @@ export function Workspace() {
         {!isPreschool && <AxisHelper />}
         <ReferenceImage />
         <SceneObjects />
-        <ToolHandler />
+        {!isPreschool && <CADEngine />}
+
+
+
       </Canvas>
     </div>
   );
@@ -132,6 +148,12 @@ const AXIS_LENGTH = 5;
 function AxisHelper() {
   return (
     <group>
+
+      {/* Origin cross-hairs (short dashed lines on each axis) */}
+      <Line points={[[-0.4, 0, 0], [-0.15, 0, 0]]} color="#ef4444" lineWidth={1} />
+      <Line points={[[0, -0.4, 0], [0, -0.15, 0]]} color="#22c55e" lineWidth={1} />
+      <Line points={[[0, 0, -0.4], [0, 0, -0.15]]} color="#3b82f6" lineWidth={1} />
+
       {/* X axis — Red */}
       <Line points={[[0, 0, 0], [AXIS_LENGTH, 0, 0]]} color="#ef4444" lineWidth={2} />
       <mesh position={[AXIS_LENGTH + 0.15, 0, 0]} rotation={[0, 0, -Math.PI / 2]}>
@@ -142,7 +164,7 @@ function AxisHelper() {
         <span className="text-[11px] font-bold text-red-500 select-none">X</span>
       </Html>
 
-      {/* Y axis — Green */}
+      {/* Y axis — Green (up) */}
       <Line points={[[0, 0, 0], [0, AXIS_LENGTH, 0]]} color="#22c55e" lineWidth={2} />
       <mesh position={[0, AXIS_LENGTH + 0.15, 0]}>
         <coneGeometry args={[0.06, 0.2, 8]} />
@@ -152,7 +174,7 @@ function AxisHelper() {
         <span className="text-[11px] font-bold text-green-500 select-none">Y</span>
       </Html>
 
-      {/* Z axis — Blue */}
+      {/* Z axis — Blue (depth) */}
       <Line points={[[0, 0, 0], [0, 0, AXIS_LENGTH]]} color="#3b82f6" lineWidth={2} />
       <mesh position={[0, 0, AXIS_LENGTH + 0.15]} rotation={[Math.PI / 2, 0, 0]}>
         <coneGeometry args={[0.06, 0.2, 8]} />

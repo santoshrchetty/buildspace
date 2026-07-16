@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import * as THREE from 'three';
+import { useEditorStore } from '@/store';
 import type { FloorObject } from '@/types';
 
 interface Props {
@@ -12,14 +13,14 @@ interface Props {
 
 export function FloorMesh({ data, isSelected, onSelect }: Props) {
   const { position, rotation, points } = data;
+  const materials = useEditorStore((s) => s.scene.materials);
+  const matDef = materials.find((m) => m.id === data.materialId);
 
   const geometry = useMemo(() => {
     const shape = new THREE.Shape();
     if (points.length < 3) return new THREE.PlaneGeometry(1, 1);
     shape.moveTo(points[0][0], -points[0][1]);
-    for (let i = 1; i < points.length; i++) {
-      shape.lineTo(points[i][0], -points[i][1]);
-    }
+    for (let i = 1; i < points.length; i++) shape.lineTo(points[i][0], -points[i][1]);
     shape.closePath();
     return new THREE.ShapeGeometry(shape);
   }, [points]);
@@ -33,7 +34,11 @@ export function FloorMesh({ data, isSelected, onSelect }: Props) {
       onClick={(e) => { e.stopPropagation(); onSelect({ ctrlKey: e.nativeEvent.ctrlKey, metaKey: e.nativeEvent.metaKey }); }}
     >
       <meshStandardMaterial
-        color={isSelected ? '#4f9eff' : '#f5f5f0'}
+        color={isSelected ? '#4f9eff' : (matDef?.color ?? '#f5f5f0')}
+        roughness={matDef?.roughness ?? 0.8}
+        metalness={matDef?.metalness ?? 0}
+        transparent={(matDef?.opacity ?? 1) < 1}
+        opacity={matDef?.opacity ?? 1}
         side={THREE.DoubleSide}
       />
     </mesh>

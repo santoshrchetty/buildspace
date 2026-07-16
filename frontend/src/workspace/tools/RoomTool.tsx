@@ -7,8 +7,9 @@ import * as THREE from 'three';
 import { v4 as uuid } from 'uuid';
 import { useEditorStore } from '@/store';
 import { EDITOR } from '@/constants';
-import { snapToEndpoint } from '@/engine/endpointSnap';
+import { snapTo2D } from '@/engine/endpointSnap';
 import { toolDefaults } from '@/components/ToolOptions';
+import { FirstPointPrompt } from '@/components/FirstPointPrompt';
 import type { WallObject, FloorObject } from '@/types';
 
 const CLOSE_THRESHOLD = 0.4;
@@ -20,6 +21,7 @@ export function RoomTool() {
   const snapEnabled = useEditorStore((s) => s.scene.settings.snapEnabled);
   const [corners, setCorners] = useState<[number, number][]>([]);
   const [preview, setPreview] = useState<[number, number] | null>(null);
+  const [showPrompt, setShowPrompt] = useState(true);
   const planeRef = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
   const raycaster = useRef(new THREE.Raycaster());
 
@@ -45,14 +47,15 @@ export function RoomTool() {
     if (snapEnabled) {
       x = Math.round(x / EDITOR.SNAP_INCREMENT) * EDITOR.SNAP_INCREMENT;
       z = Math.round(z / EDITOR.SNAP_INCREMENT) * EDITOR.SNAP_INCREMENT;
-      const ep = snapToEndpoint([x, z], objects);
-      if (ep) return ep;
+      const snap = snapTo2D([x, z], objects);
+      if (snap) return snap.point;
     }
     return [x, z];
   }
 
   function handlePointerDown(e: { stopPropagation: () => void; nativeEvent: PointerEvent }) {
     e.stopPropagation();
+    setShowPrompt(false);
     const pt = getGroundPoint(e.nativeEvent);
     if (!pt) return;
 
@@ -94,6 +97,7 @@ export function RoomTool() {
     createRoomFromCorners(corners);
     setCorners([]);
     setPreview(null);
+    setShowPrompt(true);
   }
 
   function createRoomFromCorners(pts: [number, number][]) {
@@ -136,6 +140,21 @@ export function RoomTool() {
 
   return (
     <>
+      {showPrompt && corners.length === 0 && (
+        <Html center position={[0, 0, 0]} style={{ width: '100vw', height: '100vh', pointerEvents: 'none' }}>
+          <FirstPointPrompt
+            toolName="Room"
+            hint="Enter the first corner coordinates, or click on the canvas. Add corners then close to create walls and floor. Shift+click for instant rectangular room."
+            mode="corner"
+            onConfirm={(x, z) => {
+              setCorners([[x, z]]);
+              setShowPrompt(false);
+            }}
+            onDismiss={() => setShowPrompt(false)}
+          />
+        </Html>
+      )}
+
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         onPointerDown={handlePointerDown}
