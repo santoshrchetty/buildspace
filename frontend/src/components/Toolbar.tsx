@@ -40,6 +40,7 @@ import {
 import { useEditorStore } from '@/store';
 import { TOOLS } from '@/constants';
 import { ToolGuard, useMode } from '@/modes';
+import { useUndoRedo } from '@/hooks/useUndoRedo';
 import type { ToolType } from '@/constants/toolbar';
 import type { LucideIcon } from 'lucide-react';
 
@@ -92,8 +93,7 @@ const toolButtons: ToolDef[] = [
 export function Toolbar() {
   const activeTool = useEditorStore((s) => s.activeTool);
   const setTool = useEditorStore((s) => s.setTool);
-  const undo = useEditorStore((s) => s.undo);
-  const redo = useEditorStore((s) => s.redo);
+  const { canUndo, canRedo, undo, redo } = useUndoRedo();
   const deleteObject = useEditorStore((s) => s.deleteObject);
   const selectedId = useEditorStore((s) => s.selectedId);
   const { config } = useMode();
@@ -104,8 +104,8 @@ export function Toolbar() {
       <div className="hidden sm:flex absolute top-[75px] left-0 bottom-0 w-[52px] bg-[#f5f5f5] border-r border-[#d0d0d0] flex-col items-center py-2 gap-0.5 z-10 overflow-y-auto overflow-x-hidden shadow-sm">
         {config.ui.showHistory && (
           <>
-            <ToolBtn icon={Undo2} tip="Undo (Ctrl+Z)" onClick={undo} />
-            <ToolBtn icon={Redo2} tip="Redo (Ctrl+Shift+Z)" onClick={redo} />
+            <ToolBtn icon={Undo2} tip="Undo (Ctrl+Z)" onClick={undo} disabled={!canUndo} />
+            <ToolBtn icon={Redo2} tip="Redo (Ctrl+Shift+Z)" onClick={redo} disabled={!canRedo} />
             <ToolBtn icon={Trash2} tip="Delete" onClick={() => selectedId && deleteObject(selectedId)} danger disabled={!selectedId} />
             <Divider />
           </>
@@ -142,8 +142,8 @@ export function Toolbar() {
       <div className="sm:hidden absolute bottom-0 left-0 right-0 h-16 bg-[#f5f5f5] border-t border-[#d0d0d0] flex items-center z-20 overflow-x-auto overflow-y-hidden px-2 gap-1 safe-bottom">
         {config.ui.showHistory && (
           <>
-            <MobileToolBtn icon={Undo2} label="Undo" active={false} onClick={undo} />
-            <MobileToolBtn icon={Redo2} label="Redo" active={false} onClick={redo} />
+            <MobileToolBtn icon={Undo2} label="Undo" active={false} onClick={undo} disabled={!canUndo} />
+            <MobileToolBtn icon={Redo2} label="Redo" active={false} onClick={redo} disabled={!canRedo} />
             <MobileToolBtn icon={Trash2} label="Del" active={false} onClick={() => selectedId && deleteObject(selectedId)} danger disabled={!selectedId} />
             <div className="w-px h-8 bg-[#2e2e2e] mx-1 shrink-0" />
           </>

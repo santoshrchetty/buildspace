@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, Grid, Line, Html } from '@react-three/drei';
 import * as THREE from 'three';
@@ -14,7 +14,29 @@ import { ReferenceImage } from './objects/ReferenceImage';
 
 
 import { CADEngine } from '@/engine/CADEngine';
+import type { WindowRect } from '@/engine/SelectTool';
 import type { ViewPreset } from '@/types';
+
+// Which plane each view draws/grids on
+export type DrawPlane = 'xz' | 'xy' | 'yz';
+
+export const VIEW_DRAW_PLANE: Record<ViewPreset, DrawPlane> = {
+  isometric:   'xz',
+  perspective: 'xz',
+  top:         'xz',
+  bottom:      'xz',
+  front:       'xy',
+  back:        'xy',
+  left:        'yz',
+  right:       'yz',
+};
+
+// Grid rotation per draw plane
+const GRID_ROTATION: Record<DrawPlane, [number, number, number]> = {
+  xz: [0, 0, 0],             // horizontal ground plane (Drei Grid default)
+  xy: [Math.PI / 2, 0, 0],  // vertical, facing Z
+  yz: [0, 0, Math.PI / 2],  // vertical, facing X
+};
 
 const VIEW_POSITIONS: Record<ViewPreset, [number, number, number]> = {
   isometric: [10, 10, 10],
@@ -57,12 +79,14 @@ function CameraController() {
 
   const isPan = activeTool === TOOLS.PAN;
   const isOrbit = activeTool === TOOLS.ORBIT;
-  // Left-click freed for drawing tools; orbit on middle, pan on right
-  const drawingTools = ['line', 'simpleline', 'wall', 'rectangle', 'circle', 'arc', 'polyline', 'pushpull'];
+  const drawingTools = ['line', 'simpleline', 'wall', 'rectangle', 'circle', 'arc', 'polyline', 'pushpull', 'select', 'selectwindow', 'erase', 'trim', 'move'];
   const isDrawing = drawingTools.includes(activeTool);
+
+  const mouseMode = isPan ? 'pan' : isOrbit ? 'orbit' : isDrawing ? 'draw' : 'default';
 
   return (
     <OrbitControls
+      key={mouseMode}
       ref={controlsRef}
       makeDefault
       enableRotate={!isPreschool}
@@ -90,9 +114,14 @@ function CameraController() {
 
 export function Workspace() {
   const { settings, camera: cam } = useEditorStore((s) => s.scene);
-  const { currentMode, config } = useMode();
+  const view = useEditorStore((s) => s.scene.camera.view);
+  const { currentMode } = useMode();
   const isOrtho = cam.mode === 'orthographic';
   const isPreschool = currentMode === 'preschool';
+  const [windowRect, setWindowRect] = useState<WindowRect | null>(null);
+
+  const drawPlane = VIEW_DRAW_PLANE[view];
+  const gridRotation = GRID_ROTATION[drawPlane];
 
   return (
     <div className="w-full h-full" style={{ backgroundColor: isPreschool ? '#87CEEB' : settings.backgroundColor }}>
@@ -119,31 +148,60 @@ export function Workspace() {
         )}
         {!isPreschool && settings.gridVisible && (
           <Grid
-            args={[EDITOR.GRID_SIZE, EDITOR.GRID_SIZE]}
+            args={[200, 200]}
+            rotation={gridRotation}
             cellSize={1}
-            cellThickness={0.5}
-            cellColor="#d0d0d0"
-            sectionSize={5}
-            sectionThickness={1}
-            sectionColor="#a0a0a0"
-            fadeDistance={30}
+            cellThickness={0.4}
+            cellColor="#c8c8c8"
+            sectionSize={10}
+            sectionThickness={1.2}
+            sectionColor="#999999"
+            fadeDistance={120}
+            fadeStrength={1.5}
             infiniteGrid
           />
         )}
         <SceneLights />
         {!isPreschool && <AxisHelper />}
+        {!isPreschool && settings.gridVisible && drawPlane === 'xz' && <GroundAxisLines />}
         <ReferenceImage />
         <SceneObjects />
-        {!isPreschool && <CADEngine />}
-
-
-
+        {!isPreschool && <CADEngine onWindowRect={setWindowRect} />}
       </Canvas>
+      {windowRect && (
+        <div
+          style={{
+            position: 'fixed',
+            left: windowRect.x,
+            top: windowRect.y,
+            width: windowRect.w,
+            height: windowRect.h,
+            border: `1px ${windowRect.mode === 'crossing' ? 'dashed' : 'solid'} #007aff`,
+            backgroundColor: windowRect.mode === 'crossing' ? 'rgba(0,122,255,0.06)' : 'rgba(0,122,255,0.10)',
+            pointerEvents: 'none',
+            zIndex: 9999,
+          }}
+        />
+      )}
     </div>
   );
 }
 
 const AXIS_LENGTH = 5;
+
+function GroundAxisLines() {
+  const L = 100;
+  return (
+    <group position={[0, 0.001, 0]}>
+      {/* X axis — Red */}
+      <Line points={[[-L, 0, 0], [L, 0, 0]]} color="#ef4444" lineWidth={1.5} />
+      {/* Z axis — Blue */}
+      <Line points={[[0, 0, -L], [0, 0, L]]} color="#3b82f6" lineWidth={1.5} />
+    </group>
+  );
+}
+
+
 
 function AxisHelper() {
   return (

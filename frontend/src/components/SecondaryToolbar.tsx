@@ -11,6 +11,7 @@ import {
 import { useEditorStore } from '@/store';
 import { TOOLS } from '@/constants';
 import { useMode, ToolGuard } from '@/modes';
+import { useUndoRedo } from '@/hooks/useUndoRedo';
 import type { ToolType } from '@/constants/toolbar';
 import type { LucideIcon } from 'lucide-react';
 
@@ -102,8 +103,7 @@ const toolGroups: ToolGroup[] = [
 export function SecondaryToolbar() {
   const activeTool = useEditorStore((s) => s.activeTool);
   const setTool = useEditorStore((s) => s.setTool);
-  const undo = useEditorStore((s) => s.undo);
-  const redo = useEditorStore((s) => s.redo);
+  const { canUndo, canRedo, undo, redo } = useUndoRedo();
   const deleteObject = useEditorStore((s) => s.deleteObject);
   const selectedId = useEditorStore((s) => s.selectedId);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
@@ -111,8 +111,8 @@ export function SecondaryToolbar() {
   return (
     <div className="absolute top-11 left-0 right-0 h-8 bg-[#ebebeb] border-b border-[#d0d0d0] flex items-center px-2 gap-0.5 z-40 shadow-sm">
       {/* Undo / Redo / Delete */}
-      <SecBtn icon={Undo2} label="Undo" onClick={undo} />
-      <SecBtn icon={Redo2} label="Redo" onClick={redo} />
+      <SecBtn icon={Undo2} label="Undo (Ctrl+Z)" onClick={undo} disabled={!canUndo} />
+      <SecBtn icon={Redo2} label="Redo (Ctrl+Shift+Z)" onClick={redo} disabled={!canRedo} />
       <SecBtn icon={Trash2} label="Delete" onClick={() => selectedId && deleteObject(selectedId)} disabled={!selectedId} />
       <div className="w-px h-4 bg-[#c8c8c8] mx-1 shrink-0" />
 

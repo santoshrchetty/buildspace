@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useEditorStore } from '@/store';
 import { TOOLS } from '@/constants';
 import type { ObjectType } from '@/types';
-import { makeSolid, queryGeometryStatus, getGraph, getRenderer } from '@/engine/CADEngine';
+import { makeSolid, queryGeometryStatus, getGraph, getRenderer, getSelectTool } from '@/engine/CADEngine';
 
 function showToast(message: string) {
   const existing = document.getElementById('cad-toast');
@@ -54,12 +54,25 @@ export function useKeyboardShortcuts() {
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z') {
-        e.preventDefault(); state.redo(); return;
+        e.preventDefault();
+        const graph = getGraph();
+        const renderer = getRenderer();
+        if (graph && graph.canRedo()) {
+          graph.redo();
+          renderer?.markDirty();
+        } else {
+          state.redo();
+        }
+        return;
       }
 
       // Select All
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
-        e.preventDefault(); state.selectAll(); return;
+        e.preventDefault();
+        const sel = getSelectTool();
+        if (sel) { sel.selectAll(); state.setTool(TOOLS.SELECT); }
+        state.selectAll();
+        return;
       }
 
       // Copy (Ctrl+C)

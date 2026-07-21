@@ -297,3 +297,310 @@ describe('Solid validation', () => {
     expect(graph.isSolid()).toBe(false);
   });
 });
+
+describe('Undo/Redo', () => {
+  let graph: TopologyGraph;
+
+  beforeEach(() => { graph = new TopologyGraph(); });
+
+  // ─── Basic add undo/redo ──────────────────────────────────────────────────
+
+  it('undo removes last added edge', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(1, 0, 0);
+    graph.addEdge(a, b);
+    expect(graph.getEdgeCount()).toBe(1);
+    graph.undo();
+    expect(graph.getEdgeCount()).toBe(0);
+  });
+
+  it('undo removes orphaned vertices', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(1, 0, 0);
+    graph.addEdge(a, b);
+    graph.undo();
+    expect(graph.getVertexCount()).toBe(0);
+  });
+
+  it('redo restores undone edge', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(1, 0, 0);
+    graph.addEdge(a, b);
+    graph.undo();
+    expect(graph.getEdgeCount()).toBe(0);
+    graph.redo();
+    expect(graph.getEdgeCount()).toBe(1);
+    expect(graph.getVertexCount()).toBe(2);
+  });
+
+  it('redo restores auto-detected face', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(4, 0, 0);
+    const c = graph.addVertex(2, 0, 3);
+    graph.addEdge(a, b);
+    graph.addEdge(b, c);
+    graph.addEdge(c, a); // creates face
+    expect(graph.getFaceCount()).toBe(1);
+    graph.undo();
+    expect(graph.getFaceCount()).toBe(0);
+    graph.redo();
+    expect(graph.getFaceCount()).toBe(1);
+  });
+
+  it('canUndo / canRedo reflect stack state', () => {
+    expect(graph.canUndo()).toBe(false);
+    expect(graph.canRedo()).toBe(false);
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(1, 0, 0);
+    graph.addEdge(a, b);
+    expect(graph.canUndo()).toBe(true);
+    expect(graph.canRedo()).toBe(false);
+    graph.undo();
+    expect(graph.canUndo()).toBe(false);
+    expect(graph.canRedo()).toBe(true);
+  });
+
+  it('new addEdge after undo clears redo stack', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(1, 0, 0);
+    graph.addEdge(a, b);
+    graph.undo();
+    expect(graph.canRedo()).toBe(true);
+    // Re-add vertex a (was orphaned by undo) then add a new edge — should clear redo
+    const a2 = graph.addVertex(0, 0, 0); // same position, new or same id
+    const c  = graph.addVertex(2, 0, 0);
+    graph.addEdge(a2, c);
+    expect(graph.canRedo()).toBe(false);
+  });
+
+  // ─── Delete undo/redo ─────────────────────────────────────────────────────
+
+  it('undo restores a deleted edge', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(1, 0, 0);
+    const e = graph.addEdge(a, b);
+    graph.removeEdge(e);
+    expect(graph.getEdgeCount()).toBe(0);
+    graph.undo();
+    expect(graph.getEdgeCount()).toBe(1);
+    expect(graph.getVertexCount()).toBe(2);
+  });
+
+  it('undo restores vertices orphaned by delete', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(5, 0, 0);
+    const e = graph.addEdge(a, b);
+    graph.removeEdge(e);
+    expect(graph.getVertexCount()).toBe(0);
+    graph.undo();
+    expect(graph.getVertexCount()).toBe(2);
+  });
+
+  it('undo restores face removed by edge delete', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(4, 0, 0);
+    const c = graph.addVertex(2, 0, 3);
+    graph.addEdge(a, b);
+    graph.addEdge(b, c);
+    const e3 = graph.addEdge(c, a);
+    expect(graph.getFaceCount()).toBe(1);
+    graph.removeEdge(e3);
+    expect(graph.getFaceCount()).toBe(0);
+    graph.undo();
+    expect(graph.getFaceCount()).toBe(1);
+    expect(graph.getEdgeCount()).toBe(3);
+  });
+
+  it('redo re-deletes a restored edge', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(1, 0, 0);
+    const e = graph.addEdge(a, b);
+    graph.removeEdge(e);
+    graph.undo(); // restore
+    expect(graph.getEdgeCount()).toBe(1);
+    graph.redo(); // delete again
+    expect(graph.getEdgeCount()).toBe(0);
+    expect(graph.getVertexCount()).toBe(0);
+  });
+
+  it('redo re-removes face after delete-undo-redo', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(4, 0, 0);
+    const c = graph.addVertex(2, 0, 3);
+    graph.addEdge(a, b);
+    graph.addEdge(b, c);
+    const e3 = graph.addEdge(c, a);
+    graph.removeEdge(e3);
+    graph.undo();
+    expect(graph.getFaceCount()).toBe(1);
+    graph.redo();
+    expect(graph.getFaceCount()).toBe(0);
+    expect(graph.getEdgeCount()).toBe(2);
+  });
+
+  // ─── Window-select-delete scenario ───────────────────────────────────────
+
+  it('undo restores multiple edges deleted in one window-select-delete', () => {
+    // Simulate: draw 3 edges, window-select all, delete all, then undo each
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(1, 0, 0);
+    const c = graph.addVertex(2, 0, 0);
+    const d = graph.addVertex(3, 0, 0);
+    const e1 = graph.addEdge(a, b);
+    const e2 = graph.addEdge(b, c);
+    const e3 = graph.addEdge(c, d);
+
+    // Batch delete (as SelectTool now does)
+    graph.removeEdges([e1, e2, e3]);
+    expect(graph.getEdgeCount()).toBe(0);
+    expect(graph.getVertexCount()).toBe(0);
+
+    // Single undo restores all 3
+    graph.undo();
+    expect(graph.getEdgeCount()).toBe(3);
+    expect(graph.getVertexCount()).toBe(4);
+  });
+
+  it('redo re-deletes all edges after window-select-delete undo', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(1, 0, 0);
+    const c = graph.addVertex(2, 0, 0);
+    const e1 = graph.addEdge(a, b);
+    const e2 = graph.addEdge(b, c);
+
+    graph.removeEdges([e1, e2]);
+    graph.undo(); // restore both
+    expect(graph.getEdgeCount()).toBe(2);
+
+    graph.redo(); // re-delete both
+    expect(graph.getEdgeCount()).toBe(0);
+    expect(graph.getVertexCount()).toBe(0);
+  });
+
+  it('select-all-delete then single undo restores face too', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(4, 0, 0);
+    const c = graph.addVertex(2, 0, 3);
+    const e1 = graph.addEdge(a, b);
+    const e2 = graph.addEdge(b, c);
+    const e3 = graph.addEdge(c, a);
+    expect(graph.getFaceCount()).toBe(1);
+
+    graph.removeEdges([e1, e2, e3]);
+    expect(graph.getEdgeCount()).toBe(0);
+    expect(graph.getFaceCount()).toBe(0);
+
+    graph.undo();
+    expect(graph.getEdgeCount()).toBe(3);
+    expect(graph.getFaceCount()).toBe(1);
+  });
+
+  // ─── Square: draw → window-select-all → delete → undo ────────────────────
+
+  it('draw square, window-select-all, delete, single undo restores all 4 edges + face', () => {
+    // Draw a square (4 edges close a loop → 1 face auto-detected)
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(4, 0, 0);
+    const c = graph.addVertex(4, 0, 4);
+    const d = graph.addVertex(0, 0, 4);
+    const e1 = graph.addEdge(a, b);
+    const e2 = graph.addEdge(b, c);
+    const e3 = graph.addEdge(c, d);
+    const e4 = graph.addEdge(d, a); // closes loop → face
+    expect(graph.getEdgeCount()).toBe(4);
+    expect(graph.getVertexCount()).toBe(4);
+    expect(graph.getFaceCount()).toBe(1);
+
+    // Window-select-all → delete (SelectTool calls removeEdges with all selected edge ids)
+    graph.removeEdges([e1, e2, e3, e4]);
+    expect(graph.getEdgeCount()).toBe(0);
+    expect(graph.getVertexCount()).toBe(0);
+    expect(graph.getFaceCount()).toBe(0);
+
+    // Single Ctrl+Z → everything comes back
+    const undid = graph.undo();
+    expect(undid).toBe(true);
+    expect(graph.getEdgeCount()).toBe(4);
+    expect(graph.getVertexCount()).toBe(4);
+    expect(graph.getFaceCount()).toBe(1);
+  });
+
+  it('draw square, delete, undo, then redo re-deletes everything', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(4, 0, 0);
+    const c = graph.addVertex(4, 0, 4);
+    const d = graph.addVertex(0, 0, 4);
+    const e1 = graph.addEdge(a, b);
+    const e2 = graph.addEdge(b, c);
+    const e3 = graph.addEdge(c, d);
+    const e4 = graph.addEdge(d, a);
+
+    graph.removeEdges([e1, e2, e3, e4]);
+    graph.undo(); // restore
+    expect(graph.getEdgeCount()).toBe(4);
+    expect(graph.getFaceCount()).toBe(1);
+
+    graph.redo(); // re-delete
+    expect(graph.getEdgeCount()).toBe(0);
+    expect(graph.getVertexCount()).toBe(0);
+    expect(graph.getFaceCount()).toBe(0);
+  });
+
+  it('draw square, delete, undo, then draw new edge clears redo', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(4, 0, 0);
+    const c = graph.addVertex(4, 0, 4);
+    const d = graph.addVertex(0, 0, 4);
+    const e1 = graph.addEdge(a, b);
+    const e2 = graph.addEdge(b, c);
+    const e3 = graph.addEdge(c, d);
+    const e4 = graph.addEdge(d, a);
+
+    graph.removeEdges([e1, e2, e3, e4]);
+    graph.undo();
+    expect(graph.canRedo()).toBe(true);
+
+    // Draw a new edge — should clear redo stack
+    const x = graph.addVertex(10, 0, 0);
+    const y = graph.addVertex(20, 0, 0);
+    graph.addEdge(x, y);
+    expect(graph.canRedo()).toBe(false);
+  });
+
+  // ─── Mixed add/delete sequence ────────────────────────────────────────────
+
+  it('mixed: draw → delete → draw → undo × 2 → redo × 2', () => {
+    const a = graph.addVertex(0, 0, 0);
+    const b = graph.addVertex(1, 0, 0);
+    const e1 = graph.addEdge(a, b);   // stack: [add e1]
+
+    graph.removeEdge(e1);              // stack: [add e1, del e1]
+    expect(graph.getEdgeCount()).toBe(0);
+
+    // Re-add vertex a (orphaned) then draw new edge
+    const a2 = graph.addVertex(0, 0, 0);
+    const c  = graph.addVertex(2, 0, 0);
+    graph.addEdge(a2, c);              // stack: [add e1, del e1, add e2]
+    expect(graph.getEdgeCount()).toBe(1);
+
+    graph.undo(); // undo add e2
+    expect(graph.getEdgeCount()).toBe(0);
+
+    graph.undo(); // undo del e1 → restores e1
+    expect(graph.getEdgeCount()).toBe(1);
+
+    graph.redo(); // redo del e1
+    expect(graph.getEdgeCount()).toBe(0);
+
+    graph.redo(); // redo add e2
+    expect(graph.getEdgeCount()).toBe(1);
+  });
+
+  it('undo on empty stack returns false', () => {
+    expect(graph.undo()).toBe(false);
+  });
+
+  it('redo on empty stack returns false', () => {
+    expect(graph.redo()).toBe(false);
+  });
+});

@@ -34,11 +34,11 @@ export function FloorMesh({ data, isSelected, onSelect }: Props) {
       onClick={(e) => { e.stopPropagation(); onSelect({ ctrlKey: e.nativeEvent.ctrlKey, metaKey: e.nativeEvent.metaKey }); }}
     >
       <meshStandardMaterial
-        color={isSelected ? '#4f9eff' : (matDef?.color ?? '#f5f5f0')}
+        color={isSelected ? '#4f9eff' : (matDef?.color ?? '#fafaf8')}
         roughness={matDef?.roughness ?? 0.8}
         metalness={matDef?.metalness ?? 0}
-        transparent={(matDef?.opacity ?? 1) < 1}
-        opacity={matDef?.opacity ?? 1}
+        transparent={true}
+        opacity={isSelected ? 0.55 : (matDef?.opacity ?? 0.55)}
         side={THREE.DoubleSide}
       />
     </mesh>

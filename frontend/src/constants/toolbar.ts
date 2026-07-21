@@ -35,6 +35,8 @@ export const TOOLS = {
   FILLET: 'fillet',
   CHAMFER: 'chamfer',
   VERTEX: 'vertex',
+  ERASE: 'erase',
+  SELECTWINDOW: 'selectwindow',
 } as const;
 
 export type ToolType = (typeof TOOLS)[keyof typeof TOOLS];

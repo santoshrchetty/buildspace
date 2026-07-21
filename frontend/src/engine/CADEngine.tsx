@@ -22,7 +22,15 @@ import { ToolManager } from '@/engine/ToolManager';
 import { Viewport } from '@/engine/Viewport';
 import { LineTool } from '@/engine/LineTool';
 import { PushPullTool } from '@/engine/PushPullTool';
+import { SelectTool, type WindowRect } from '@/engine/SelectTool';
+import { EraseTool } from '@/engine/EraseTool';
+import { TrimTool } from '@/engine/TrimTool';
+import { MoveTool } from '@/engine/MoveTool';
+import { RectangleTool } from '@/engine/RectangleTool';
 import { SnapIndicator } from '@/engine/SnapIndicator';
+import { EqualLengthIndicator } from '@/engine/EqualLengthIndicator';
+import { InferenceLineIndicator } from '@/engine/InferenceLineIndicator';
+import { SelectionHighlight } from '@/engine/SelectionHighlight';
 
 // ─── Singleton engine instances ──────────────────────────────────────────────
 
@@ -32,10 +40,16 @@ let _inference: InferenceEngine | null = null;
 let _toolManager: ToolManager | null = null;
 let _viewport: Viewport | null = null;
 let _snapIndicator: SnapIndicator | null = null;
+let _equalLengthIndicator: EqualLengthIndicator | null = null;
+let _inferenceLineIndicator: InferenceLineIndicator | null = null;
+let _selectionHighlight: SelectionHighlight | null = null;
+
+let _selectTool: SelectTool | null = null;
 
 export function getGraph(): TopologyGraph | null { return _graph; }
 export function getToolManager(): ToolManager | null { return _toolManager; }
 export function getRenderer(): GeometryRenderer | null { return _geoRenderer; }
+export function getSelectTool(): SelectTool | null { return _selectTool; }
 
 /**
  * Attempt to solidify the current geometry.
@@ -65,10 +79,15 @@ export function queryGeometryStatus() {
 
 // ─── R3F Component ───────────────────────────────────────────────────────────
 
-export function CADEngine() {
+interface CADEngineProps {
+  onWindowRect?: (rect: WindowRect | null) => void;
+}
+
+export function CADEngine({ onWindowRect }: CADEngineProps = {}) {
   const { scene, camera, gl } = useThree();
   const activeTool = useEditorStore((s) => s.activeTool);
   const initialized = useRef(false);
+  const cursorWorldRef = useRef<import('three').Vector3 | null>(null);
 
   // Initialize once
   useEffect(() => {
@@ -101,21 +120,75 @@ export function CADEngine() {
 
     // Snap indicator
     _snapIndicator = new SnapIndicator(scene);
+    _equalLengthIndicator = new EqualLengthIndicator(scene);
+    _inferenceLineIndicator = new InferenceLineIndicator(scene);
+    _selectionHighlight = new SelectionHighlight(scene);
 
     // Register tools
     const lineTool = new LineTool(scene, _graph, _inference, _geoRenderer, cameraRef);
     lineTool.onVcbUpdate((text) => useEditorStore.getState().setVcbDisplay(text));
     lineTool.onSnap((point, color) => {
-      if (point && _snapIndicator) {
-        _snapIndicator.show(point, color, camera);
-      } else {
-        _snapIndicator?.hide();
-      }
+      if (point && _snapIndicator) _snapIndicator.show(point, color, camera);
+      else _snapIndicator?.hide();
+    });
+    lineTool.onCursorWorld((point) => {
+      cursorWorldRef.current = point;
+    });
+    lineTool.onCommit(() => {
+      cursorWorldRef.current = null;
+    });
+    lineTool.onEqualLength((posA, posB) => {
+      if (posA && _equalLengthIndicator) _equalLengthIndicator.show(posA, posB, camera);
+      else _equalLengthIndicator?.hide();
     });
     _toolManager.register(lineTool);
 
     const pushPullTool = new PushPullTool(_graph, _geoRenderer);
     _toolManager.register(pushPullTool);
+
+    const selectTool = new SelectTool(
+      _graph, _selectionHighlight!,
+      cameraRef,
+      () => canvas.clientWidth,
+      () => canvas.clientHeight,
+      _geoRenderer,
+    );
+    _selectTool = selectTool;
+    _toolManager.register(selectTool);
+    selectTool.onWindowRect((rect) => onWindowRect?.(rect));
+
+    const eraseTool = new EraseTool(
+      _graph, _geoRenderer, _selectionHighlight!,
+      cameraRef,
+      () => canvas.clientWidth,
+      () => canvas.clientHeight,
+    );
+    _toolManager.register(eraseTool);
+
+    const trimTool = new TrimTool(
+      _graph, _geoRenderer, _selectionHighlight!,
+      cameraRef,
+      () => canvas.clientWidth,
+      () => canvas.clientHeight,
+    );
+    _toolManager.register(trimTool);
+
+    const moveTool = new MoveTool(
+      _graph, _geoRenderer, _selectionHighlight!,
+      () => selectTool.getSelectedEdgeIds(),
+      () => selectTool.getSelectedFaceIds(),
+      cameraRef,
+    );
+    moveTool.onVcbUpdate((text) => useEditorStore.getState().setVcbDisplay(text));
+    _toolManager.register(moveTool);
+
+    const rectTool = new RectangleTool(scene, _graph, _inference, _geoRenderer, cameraRef);
+    rectTool.onSnap((point, color) => {
+      if (point && _snapIndicator) _snapIndicator.show(point, color, camera);
+      else _snapIndicator?.hide();
+    });
+    rectTool.onVcbUpdate((text) => useEditorStore.getState().setVcbDisplay(text));
+    _toolManager.register(rectTool);
 
     // Subscribe to VCB input from UI
     const unsubVcb = onVCBInput((event) => {
@@ -130,12 +203,19 @@ export function CADEngine() {
       _viewport?.dispose();
       _geoRenderer?.dispose();
       _snapIndicator?.dispose();
+      _equalLengthIndicator?.dispose();
+      _inferenceLineIndicator?.dispose();
+      _selectionHighlight?.dispose();
       _viewport = null;
       _geoRenderer = null;
       _inference = null;
       _toolManager = null;
       _graph = null;
       _snapIndicator = null;
+      _equalLengthIndicator = null;
+      _inferenceLineIndicator = null;
+      _selectionHighlight = null;
+      _selectTool = null;
       initialized.current = false;
     };
   }, [scene, camera, gl]);
@@ -148,6 +228,16 @@ export function CADEngine() {
       _toolManager.setActiveTool('line');
     } else if (activeTool === 'pushpull') {
       _toolManager.setActiveTool('pushpull');
+    } else if (activeTool === 'select' || activeTool === 'selectwindow') {
+      _toolManager.setActiveTool('select');
+    } else if (activeTool === 'erase') {
+      _toolManager.setActiveTool('erase');
+    } else if (activeTool === 'trim') {
+      _toolManager.setActiveTool('trim');
+    } else if (activeTool === 'move') {
+      _toolManager.setActiveTool('move');
+    } else if (activeTool === 'rectangle') {
+      _toolManager.setActiveTool('rect');
     } else {
       _toolManager.setActiveTool(''); // deactivate
     }
@@ -156,7 +246,10 @@ export function CADEngine() {
   // Sync geometry every frame (only rebuilds when dirty)
   useFrame(() => {
     _geoRenderer?.sync();
+    if (_inferenceLineIndicator && _inference) {
+      _inferenceLineIndicator.update(_inference.getInferenceRays(), cursorWorldRef.current ?? null);
+    }
   });
 
-  return null; // No JSX — purely imperative
+  return null;
 }

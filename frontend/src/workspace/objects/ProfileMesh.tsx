@@ -96,12 +96,12 @@ function SolidProfileMesh({ data, isSelected, onSelect }: Props) {
       userData={{ objectId: data.id }}
     >
       <meshStandardMaterial
-        color={isSelected ? '#60a5fa' : (matDef?.color ?? '#94a3b8')}
+        color={isSelected ? '#60a5fa' : (matDef?.color ?? '#d4dce8')}
         roughness={matDef?.roughness ?? 0.7}
         metalness={matDef?.metalness ?? 0}
         side={THREE.DoubleSide}
         transparent={isTransparent}
-        opacity={isSelected ? 0.85 : (data.extrudeHeight === 0 ? opacity * 0.6 : opacity)}
+        opacity={isSelected ? 0.55 : (data.extrudeHeight === 0 ? opacity * 0.22 : opacity * 0.55)}
       />
     </mesh>
   );

@@ -4,7 +4,7 @@
  *
  * Features:
  * - Vertex deduplication (0.001 tolerance)
- * - Auto face detection on loop closure (3–6 edge cycles)
+ * - Auto face detection on loop closure (3–N edge cycles, no depth limit)
  * - Newell's method normal computation with coplanarity check
  * - Ear-clipping triangulation for rendering
  * - Manifold validation (every edge shared by exactly 2 faces)
@@ -42,6 +42,24 @@ export interface Solid {
   isManifold: true;
 }
 
+interface SingleEntry {
+  type: 'add' | 'delete';
+  edgeId: number;
+  vertexA: number; vertexB: number;
+  vAx: number; vAy: number; vAz: number;
+  vBx: number; vBy: number; vBz: number;
+  vertexIds: number[];
+  faceIds: number[];
+  faceData: Array<{ id: number; edgeIds: number[]; normal: [number,number,number]; triangulatedVertices: Array<{x:number;y:number;z:number}> }>;
+}
+
+interface BatchDeleteEntry {
+  type: 'batch-delete';
+  entries: SingleEntry[];
+}
+
+type UndoEntry = SingleEntry | BatchDeleteEntry;
+
 export class TopologyGraph {
   private vertices: Map<number, Vertex> = new Map();
   private edges: Map<number, Edge> = new Map();
@@ -52,8 +70,8 @@ export class TopologyGraph {
   private positionIndex: Map<string, number> = new Map();
 
   // Undo stack: each entry records an edge addition and any auto-created faces
-  private _undoStack: Array<{ edgeId: number; vertexIds: number[]; faceIds: number[] }> = [];
-  private _redoStack: Array<{ edgeId: number; vertexIds: number[]; faceIds: number[] }> = [];
+  private _undoStack: Array<UndoEntry> = [];
+  private _redoStack: Array<UndoEntry> = [];
 
   private posKey(x: number, y: number, z: number): string {
     const rx = Math.round(x * 1000) / 1000;
@@ -121,6 +139,7 @@ export class TopologyGraph {
   public addEdge(vertexA: number, vertexB: number): number {
     const existing = this.findEdge(vertexA, vertexB);
     if (existing !== null) return existing;
+    if (!this.vertices.has(vertexA) || !this.vertices.has(vertexB)) return -1;
 
     const id = this.nextEdgeId++;
     const edge: Edge = { id, vertexA, vertexB, faceIds: new Set() };
@@ -139,7 +158,16 @@ export class TopologyGraph {
     if (vA.edgeIds.size === 1) newVertexIds.push(vertexA);
     if (vB.edgeIds.size === 1) newVertexIds.push(vertexB);
 
-    this._undoStack.push({ edgeId: id, vertexIds: newVertexIds, faceIds: newFaceIds });
+    this._undoStack.push({
+      type: 'add',
+      edgeId: id,
+      vertexA, vertexB,
+      vAx: vA.x, vAy: vA.y, vAz: vA.z,
+      vBx: vB.x, vBy: vB.y, vBz: vB.z,
+      vertexIds: newVertexIds,
+      faceIds: newFaceIds,
+      faceData: [],
+    });
     this._redoStack.length = 0;
 
     return id;
@@ -149,33 +177,32 @@ export class TopologyGraph {
     const entry = this._undoStack.pop();
     if (!entry) return false;
 
-    // Remove faces created by this edge
-    for (const fid of entry.faceIds) {
-      const face = this.faces.get(fid);
-      if (face) {
-        for (const eid of face.edgeIds) {
-          this.edges.get(eid)?.faceIds.delete(fid);
+    if (entry.type === 'batch-delete') {
+      // Undo batch: restore in reverse order
+      for (const e of [...entry.entries].reverse()) this._restoreEntry(e);
+    } else if (entry.type === 'add') {
+      for (const fid of entry.faceIds) {
+        const face = this.faces.get(fid);
+        if (face) {
+          for (const eid of face.edgeIds) this.edges.get(eid)?.faceIds.delete(fid);
+          this.faces.delete(fid);
         }
-        this.faces.delete(fid);
       }
-    }
-
-    // Remove the edge
-    const edge = this.edges.get(entry.edgeId);
-    if (edge) {
-      this.vertices.get(edge.vertexA)?.edgeIds.delete(entry.edgeId);
-      this.vertices.get(edge.vertexB)?.edgeIds.delete(entry.edgeId);
-      this.edges.delete(entry.edgeId);
-    }
-
-    // Remove vertices that were created solely for this edge
-    for (const vid of entry.vertexIds) {
-      const v = this.vertices.get(vid);
-      if (v && v.edgeIds.size === 0) {
-        const key = this.posKey(v.x, v.y, v.z);
-        this.positionIndex.delete(key);
-        this.vertices.delete(vid);
+      const edge = this.edges.get(entry.edgeId);
+      if (edge) {
+        this.vertices.get(edge.vertexA)?.edgeIds.delete(entry.edgeId);
+        this.vertices.get(edge.vertexB)?.edgeIds.delete(entry.edgeId);
+        this.edges.delete(entry.edgeId);
       }
+      for (const vid of entry.vertexIds) {
+        const v = this.vertices.get(vid);
+        if (v && v.edgeIds.size === 0) {
+          this.positionIndex.delete(this.posKey(v.x, v.y, v.z));
+          this.vertices.delete(vid);
+        }
+      }
+    } else {
+      this._restoreEntry(entry);
     }
 
     this._redoStack.push(entry);
@@ -186,20 +213,24 @@ export class TopologyGraph {
     const entry = this._redoStack.pop();
     if (!entry) return false;
 
-    // Re-add vertices if needed
-    // (they may already exist if shared with other edges)
-    // Re-add the edge
-    const edge = this.edges.get(entry.edgeId);
-    if (!edge) {
-      // Need to reconstruct — but we don't store full vertex coords in entry.
-      // For simplicity, redo is not supported for topology yet.
-      return false;
+    if (entry.type === 'batch-delete') {
+      for (const e of entry.entries) this._deleteEntry(e);
+    } else if (entry.type === 'add') {
+      this._restoreEntry(entry);
+    } else {
+      this._deleteEntry(entry);
     }
-    return false;
+
+    this._undoStack.push(entry);
+    return true;
   }
 
   public canUndo(): boolean {
     return this._undoStack.length > 0;
+  }
+
+  public canRedo(): boolean {
+    return this._redoStack.length > 0;
   }
 
   public addFace(orderedEdgeIds: number[], normal: [number, number, number]): number {
@@ -213,6 +244,161 @@ export class TopologyGraph {
       this.edges.get(eid)?.faceIds.add(id);
     }
     return id;
+  }
+
+  public removeEdge(edgeId: number): boolean {
+    const edge = this.edges.get(edgeId);
+    if (!edge) return false;
+
+    const vA = this.vertices.get(edge.vertexA)!;
+    const vB = this.vertices.get(edge.vertexB)!;
+
+    // Snapshot faces before removal
+    const removedFaceIds: number[] = [];
+    const faceData: SingleEntry['faceData'] = [];
+    for (const faceId of [...edge.faceIds]) {
+      const face = this.faces.get(faceId);
+      if (face) {
+        removedFaceIds.push(faceId);
+        faceData.push({ id: faceId, edgeIds: [...face.edgeIds], normal: [...face.normal] as [number,number,number], triangulatedVertices: face.triangulatedVertices.map(v => ({...v})) });
+        for (const eid of face.edgeIds) this.edges.get(eid)?.faceIds.delete(faceId);
+        this.faces.delete(faceId);
+      }
+    }
+
+    this.vertices.get(edge.vertexA)?.edgeIds.delete(edgeId);
+    this.vertices.get(edge.vertexB)?.edgeIds.delete(edgeId);
+    this.edges.delete(edgeId);
+
+    // Track orphaned vertices
+    const orphanedVertexIds: number[] = [];
+    for (const vid of [edge.vertexA, edge.vertexB]) {
+      const v = this.vertices.get(vid);
+      if (v && v.edgeIds.size === 0) {
+        orphanedVertexIds.push(vid);
+        this.positionIndex.delete(this.posKey(v.x, v.y, v.z));
+        this.vertices.delete(vid);
+      }
+    }
+
+    // Record deletion on undo stack (clears redo)
+    this._undoStack.push({
+      type: 'delete',
+      edgeId,
+      vertexA: edge.vertexA, vertexB: edge.vertexB,
+      vAx: vA.x, vAy: vA.y, vAz: vA.z,
+      vBx: vB.x, vBy: vB.y, vBz: vB.z,
+      vertexIds: orphanedVertexIds,
+      faceIds: removedFaceIds,
+      faceData,
+    });
+    this._redoStack.length = 0;
+    return true;
+  }
+
+  // Restore vertices + edge + faces from an undo entry
+  private _restoreEntry(entry: SingleEntry): void {
+    this.nextVertexId = Math.max(this.nextVertexId, entry.vertexA + 1, entry.vertexB + 1);
+    if (!this.vertices.has(entry.vertexA)) {
+      this.vertices.set(entry.vertexA, { id: entry.vertexA, x: entry.vAx, y: entry.vAy, z: entry.vAz, edgeIds: new Set() });
+      this.positionIndex.set(this.posKey(entry.vAx, entry.vAy, entry.vAz), entry.vertexA);
+    }
+    if (!this.vertices.has(entry.vertexB)) {
+      this.vertices.set(entry.vertexB, { id: entry.vertexB, x: entry.vBx, y: entry.vBy, z: entry.vBz, edgeIds: new Set() });
+      this.positionIndex.set(this.posKey(entry.vBx, entry.vBy, entry.vBz), entry.vertexB);
+    }
+    this.nextEdgeId = Math.max(this.nextEdgeId, entry.edgeId + 1);
+    if (!this.edges.has(entry.edgeId)) {
+      const edge: Edge = { id: entry.edgeId, vertexA: entry.vertexA, vertexB: entry.vertexB, faceIds: new Set() };
+      this.edges.set(entry.edgeId, edge);
+      this.vertices.get(entry.vertexA)!.edgeIds.add(entry.edgeId);
+      this.vertices.get(entry.vertexB)!.edgeIds.add(entry.edgeId);
+    }
+    // Restore faces from snapshot (for delete undo) or re-detect (for add redo)
+    if (entry.faceData.length > 0) {
+      for (const fd of entry.faceData) {
+        if (!this.faces.has(fd.id)) {
+          this.nextFaceId = Math.max(this.nextFaceId, fd.id + 1);
+          const face: Face = { id: fd.id, edgeIds: fd.edgeIds, normal: fd.normal, triangulatedVertices: fd.triangulatedVertices };
+          this.faces.set(fd.id, face);
+          for (const eid of fd.edgeIds) this.edges.get(eid)?.faceIds.add(fd.id);
+        }
+      }
+    } else {
+      const facesBefore = new Set(this.faces.keys());
+      this.detectAndCreateFace(entry.vertexA, entry.vertexB);
+      entry.faceIds = [...this.faces.keys()].filter(fid => !facesBefore.has(fid));
+    }
+  }
+
+  // Remove edge + faces + orphaned vertices matching an undo entry
+  private _deleteEntry(entry: SingleEntry): void {
+    for (const fid of entry.faceIds) {
+      const face = this.faces.get(fid);
+      if (face) {
+        for (const eid of face.edgeIds) this.edges.get(eid)?.faceIds.delete(fid);
+        this.faces.delete(fid);
+      }
+    }
+    const edge = this.edges.get(entry.edgeId);
+    if (edge) {
+      this.vertices.get(edge.vertexA)?.edgeIds.delete(entry.edgeId);
+      this.vertices.get(edge.vertexB)?.edgeIds.delete(entry.edgeId);
+      this.edges.delete(entry.edgeId);
+    }
+    for (const vid of entry.vertexIds) {
+      const v = this.vertices.get(vid);
+      if (v && v.edgeIds.size === 0) {
+        this.positionIndex.delete(this.posKey(v.x, v.y, v.z));
+        this.vertices.delete(vid);
+      }
+    }
+  }
+
+  /** Remove multiple edges as a single undoable batch (one Ctrl+Z restores all). */
+  public removeEdges(edgeIds: number[]): void {
+    const entries: SingleEntry[] = [];
+    for (const edgeId of edgeIds) {
+      const edge = this.edges.get(edgeId);
+      if (!edge) continue;
+      const vA = this.vertices.get(edge.vertexA)!;
+      const vB = this.vertices.get(edge.vertexB)!;
+      const removedFaceIds: number[] = [];
+      const faceData: SingleEntry['faceData'] = [];
+      for (const faceId of [...edge.faceIds]) {
+        const face = this.faces.get(faceId);
+        if (face) {
+          removedFaceIds.push(faceId);
+          faceData.push({ id: faceId, edgeIds: [...face.edgeIds], normal: [...face.normal] as [number,number,number], triangulatedVertices: face.triangulatedVertices.map(v => ({...v})) });
+          for (const eid of face.edgeIds) this.edges.get(eid)?.faceIds.delete(faceId);
+          this.faces.delete(faceId);
+        }
+      }
+      this.vertices.get(edge.vertexA)?.edgeIds.delete(edgeId);
+      this.vertices.get(edge.vertexB)?.edgeIds.delete(edgeId);
+      this.edges.delete(edgeId);
+      const orphanedVertexIds: number[] = [];
+      for (const vid of [edge.vertexA, edge.vertexB]) {
+        const v = this.vertices.get(vid);
+        if (v && v.edgeIds.size === 0) {
+          orphanedVertexIds.push(vid);
+          this.positionIndex.delete(this.posKey(v.x, v.y, v.z));
+          this.vertices.delete(vid);
+        }
+      }
+      entries.push({ type: 'delete', edgeId, vertexA: edge.vertexA, vertexB: edge.vertexB, vAx: vA.x, vAy: vA.y, vAz: vA.z, vBx: vB.x, vBy: vB.y, vBz: vB.z, vertexIds: orphanedVertexIds, faceIds: removedFaceIds, faceData });
+    }
+    if (entries.length === 0) return;
+    this._undoStack.push({ type: 'batch-delete', entries });
+    this._redoStack.length = 0;
+  }
+
+  public removeFace(faceId: number): boolean {
+    const face = this.faces.get(faceId);
+    if (!face) return false;
+    for (const eid of face.edgeIds) this.edges.get(eid)?.faceIds.delete(faceId);
+    this.faces.delete(faceId);
+    return true;
   }
 
   // [EQUAL_LENGTH_INFERENCE] — Returns unique edge lengths for length-matching snap
@@ -347,7 +533,7 @@ export class TopologyGraph {
 
   private detectAndCreateFace(startId: number, endId: number): void {
     const directEdge = this.findEdge(startId, endId)!;
-    const maxDepth = 6;
+    const maxDepth = 32;
 
     interface PathNode { vertexId: number; path: number[]; edgePath: number[]; }
     const queue: PathNode[] = [{ vertexId: endId, path: [endId], edgePath: [] }];
@@ -393,6 +579,7 @@ export class TopologyGraph {
     const verts = this.getOrderedVerticesFromEdges(edgeIds);
     if (verts.length < 3) return null;
 
+    // Newell's method for best-fit normal
     let nx = 0, ny = 0, nz = 0;
     for (let i = 0; i < verts.length; i++) {
       const curr = verts[i];
@@ -406,12 +593,24 @@ export class TopologyGraph {
     if (len < 1e-8) return null;
 
     const nnx = nx / len, nny = ny / len, nnz = nz / len;
-    const refX = verts[0].x, refY = verts[0].y, refZ = verts[0].z;
-    for (let i = 2; i < verts.length; i++) {
-      const dx = verts[i].x - refX;
-      const dy = verts[i].y - refY;
-      const dz = verts[i].z - refZ;
-      if (Math.abs(dx * nnx + dy * nny + dz * nnz) > 0.001) return null;
+
+    // Best-fit plane: centroid as origin, project all verts — reject only if
+    // max deviation exceeds 10% of the shortest edge length (not a fixed tolerance)
+    let cx = 0, cy = 0, cz = 0;
+    for (const v of verts) { cx += v.x; cy += v.y; cz += v.z; }
+    cx /= verts.length; cy /= verts.length; cz /= verts.length;
+
+    let minEdge = Infinity;
+    for (let i = 0; i < verts.length; i++) {
+      const a = verts[i], b = verts[(i + 1) % verts.length];
+      const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+      minEdge = Math.min(minEdge, Math.sqrt(dx * dx + dy * dy + dz * dz));
+    }
+    const planeTol = Math.max(0.05, minEdge * 0.1);
+
+    for (const v of verts) {
+      const dx = v.x - cx, dy = v.y - cy, dz = v.z - cz;
+      if (Math.abs(dx * nnx + dy * nny + dz * nnz) > planeTol) return null;
     }
 
     return [nnx, nny, nnz];

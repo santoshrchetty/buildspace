@@ -116,11 +116,11 @@ export function WallMesh({ data, isSelected, onSelect }: Props) {
       onClick={(e) => { e.stopPropagation(); onSelect({ ctrlKey: e.nativeEvent.ctrlKey, metaKey: e.nativeEvent.metaKey }); }}
     >
       <meshStandardMaterial
-        color={isSelected ? '#4f9eff' : matDef?.color ?? '#e0e0e0'}
+        color={isSelected ? '#4f9eff' : matDef?.color ?? '#f8f8f8'}
         roughness={matDef?.roughness ?? 0.8}
         metalness={matDef?.metalness ?? 0}
-        transparent={isSelected || (matDef?.opacity ?? 1) < 1}
-        opacity={isSelected ? 0.85 : (matDef?.opacity ?? 1)}
+        transparent={true}
+        opacity={isSelected ? 0.55 : (matDef?.opacity ?? 0.6)}
         side={THREE.DoubleSide}
       />
     </mesh>

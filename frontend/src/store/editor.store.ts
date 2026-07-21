@@ -333,7 +333,7 @@ export const useEditorStore = create<EditorState>()(
     setTool: (tool) =>
       set((state) => {
         state.activeTool = tool;
-        if (tool !== TOOLS.SELECT && tool !== TOOLS.MOVE && tool !== TOOLS.COPY && tool !== TOOLS.EXTRUDE && tool !== TOOLS.PUSHPULL && tool !== TOOLS.VERTEX) {
+        if (tool !== TOOLS.SELECT && tool !== TOOLS.SELECTWINDOW && tool !== TOOLS.MOVE && tool !== TOOLS.COPY && tool !== TOOLS.EXTRUDE && tool !== TOOLS.PUSHPULL && tool !== TOOLS.VERTEX) {
           state.selectedIds = [];
           state.selectedId = null;
         }

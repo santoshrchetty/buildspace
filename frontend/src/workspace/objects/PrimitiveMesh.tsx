@@ -47,7 +47,7 @@ export function PrimitiveMesh({ data, isSelected, onSelect }: Props) {
   });
 
   // Determine color: matDef > default color per mode
-  const baseColor = matDef?.color ?? (isPreschool ? '#FFD54F' : '#cccccc');
+  const baseColor = matDef?.color ?? (isPreschool ? '#FFD54F' : '#e8e8e8');
   const materialColor = isSelected && !isPreschool ? '#4f9eff' : baseColor;
 
   return (
@@ -64,8 +64,8 @@ export function PrimitiveMesh({ data, isSelected, onSelect }: Props) {
         color={materialColor}
         roughness={matDef?.roughness ?? (isPreschool ? 0.8 : 0.5)}
         metalness={matDef?.metalness ?? 0}
-        transparent={isSelected || (matDef?.opacity ?? 1) < 1}
-        opacity={isSelected ? 0.85 : (matDef?.opacity ?? 1)}
+        transparent={true}
+        opacity={isSelected ? 0.55 : (matDef?.opacity ?? 0.6)}
       />
     </mesh>
   );

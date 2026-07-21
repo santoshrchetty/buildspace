@@ -25,8 +25,22 @@ import {
   Move, RotateCw, Ruler, Paintbrush, Scissors,
   RectangleHorizontal, Spline, Orbit, MoveHorizontal,
 } from 'lucide-react';
+
+// SketchUp-style "Select by Window" icon — dashed rect + arrow pointer
+function SelectWindowIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="2" y="5" width="11" height="9" rx="0.5"
+        strokeDasharray="2.5 1.5" strokeLinecap="round" />
+      <path d="M10 11 L15 16" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M13.5 16 L15 16 L15 13.5" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 import { useEditorStore } from '@/store';
 import { TOOLS } from '@/constants';
+import { useUndoRedo } from '@/hooks/useUndoRedo';
+import { getSelectTool } from '@/engine/CADEngine';
 import type { ToolType } from '@/constants/toolbar';
 import type { ViewPreset, ObjectType, MaterialDef } from '@/types';
 import type { LucideIcon } from 'lucide-react';
@@ -59,7 +73,7 @@ interface ToolDef {
   id: ToolType;
   label: string;
   shortcut: string;
-  icon: LucideIcon;
+  icon: LucideIcon | React.FC<{ size?: number }>;
 }
 
 // SketchUp-style tool groups — each group shows one "face" tool in the toolbar,
@@ -73,9 +87,10 @@ const TOOL_GROUPS: ToolGroup[] = [
   {
     label: 'Navigation',
     tools: [
-      { id: TOOLS.SELECT, label: 'Select', shortcut: 'V', icon: MousePointer2 },
-      { id: TOOLS.ORBIT, label: 'Orbit', shortcut: 'O', icon: Orbit },
-      { id: TOOLS.PAN, label: 'Pan', shortcut: 'H', icon: Hand },
+      { id: TOOLS.SELECT,       label: 'Select',           shortcut: 'V', icon: MousePointer2 },
+      { id: TOOLS.SELECTWINDOW, label: 'Select by Window', shortcut: 'V', icon: SelectWindowIcon },
+      { id: TOOLS.ORBIT,        label: 'Orbit',            shortcut: 'O', icon: Orbit },
+      { id: TOOLS.PAN,          label: 'Pan',              shortcut: 'H', icon: Hand },
     ],
   },
   {
@@ -90,18 +105,19 @@ const TOOL_GROUPS: ToolGroup[] = [
   {
     label: 'Modification',
     tools: [
-      { id: TOOLS.MOVE, label: 'Move', shortcut: 'G', icon: Move },
-      { id: TOOLS.ROTATE, label: 'Rotate', shortcut: 'R', icon: RotateCw },
+      { id: TOOLS.MOVE,     label: 'Move',      shortcut: 'G', icon: Move },
+      { id: TOOLS.ROTATE,   label: 'Rotate',    shortcut: 'R', icon: RotateCw },
       { id: TOOLS.PUSHPULL, label: 'Push/Pull', shortcut: 'Z', icon: Grab },
-      { id: TOOLS.OFFSET, label: 'Offset', shortcut: 'O', icon: Square },
+      { id: TOOLS.OFFSET,   label: 'Offset',    shortcut: 'O', icon: Square },
     ],
   },
   {
     label: 'Utility',
     tools: [
-      { id: TOOLS.TRIM, label: 'Eraser', shortcut: 'T', icon: Eraser },
+      { id: TOOLS.ERASE,   label: 'Eraser',       shortcut: 'E', icon: Eraser },
+      { id: TOOLS.TRIM,    label: 'Trim',         shortcut: 'T', icon: Scissors },
       { id: TOOLS.MEASURE, label: 'Tape Measure', shortcut: 'M', icon: Ruler },
-      { id: TOOLS.OBJECT, label: 'Paint Bucket', shortcut: 'O', icon: Paintbrush },
+      { id: TOOLS.OBJECT,  label: 'Paint Bucket', shortcut: 'O', icon: Paintbrush },
     ],
   },
 ];
@@ -133,16 +149,19 @@ const OBJ_ICON: Record<string, LucideIcon> = {
 // ─── Context Help Strings ────────────────────────────────────────────────────
 
 const TOOL_HELP: Record<string, string> = {
-  [TOOLS.SELECT]: 'Click to select. Shift+click for multi-select.',
+  [TOOLS.SELECT]:       'Click to select edge/face. Shift+click multi-select. Double-click face for connected. Delete to erase.',
+  [TOOLS.SELECTWINDOW]: 'Drag left→right to select enclosed geometry. Drag right→left to select crossing geometry.',
+  [TOOLS.ERASE]:      'Click or drag over edges to erase. Dependent faces auto-removed.',
+  [TOOLS.MOVE]:       'Select geometry first, then drag to move. Arrow keys to lock axis.',
   [TOOLS.SIMPLELINE]: 'Click to set start point, click again to draw line. Type length + Enter.',
-  [TOOLS.LINE]: 'Click points to draw polyline. Close loop to create face.',
-  [TOOLS.PUSHPULL]: 'Click a face, then drag to extrude along its normal.',
-  [TOOLS.ORBIT]: 'Drag to orbit around the model. Scroll to zoom.',
-  [TOOLS.PAN]: 'Drag to pan the view. Scroll to zoom.',
-  [TOOLS.TRIM]: 'Click an edge segment to erase it at intersections.',
-  [TOOLS.WALL]: 'Click to place wall start, click again for end.',
-  [TOOLS.RECTANGLE]: 'Click corner, drag to opposite corner.',
-  [TOOLS.CIRCLE]: 'Click center, drag for radius.',
+  [TOOLS.LINE]:       'Click points to draw polyline. Close loop to create face.',
+  [TOOLS.PUSHPULL]:   'Click a face, then drag to extrude along its normal.',
+  [TOOLS.ORBIT]:      'Drag to orbit around the model. Scroll to zoom.',
+  [TOOLS.PAN]:        'Drag to pan the view. Scroll to zoom.',
+  [TOOLS.TRIM]:       'Click an edge segment to trim at intersections.',
+  [TOOLS.WALL]:       'Click to place wall start, click again for end.',
+  [TOOLS.RECTANGLE]:  'Click corner, drag to opposite corner.',
+  [TOOLS.CIRCLE]:     'Click center, drag for radius.',
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -150,7 +169,7 @@ const TOOL_HELP: Record<string, string> = {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export function UIWorkspace() {
-  const [rightPanelOpen, setRightPanelOpen] = useState(true);
+  const [rightPanelOpen, setRightPanelOpen] = useState(false);
 
   return (
     <div className="h-screen w-screen overflow-hidden select-none bg-neutral-100 flex flex-col">
@@ -210,17 +229,17 @@ interface MenuDef {
 function TopHeader() {
   const projectName = useEditorStore((s) => s.projectName);
   const isDirty = useEditorStore((s) => s.isDirty);
-  const undo = useEditorStore((s) => s.undo);
-  const redo = useEditorStore((s) => s.redo);
+  const { canUndo, canRedo, undo, redo } = useUndoRedo();
   const setTool = useEditorStore((s) => s.setTool);
-  const selectAll = useEditorStore((s) => s.selectAll);
+  const storeSelectAll = useEditorStore((s) => s.selectAll);
   const updateCamera = useEditorStore((s) => s.updateCamera);
   const updateSettings = useEditorStore((s) => s.updateSettings);
-  const historyIndex = useEditorStore((s) => s.historyIndex);
-  const historyLength = useEditorStore((s) => s.history.length);
 
-  const canUndo = historyIndex > 0;
-  const canRedo = historyIndex < historyLength - 1;
+  function selectAll() {
+    const sel = getSelectTool();
+    if (sel) { sel.selectAll(); useEditorStore.getState().setTool('select'); }
+    storeSelectAll();
+  }
 
   const MENUS: MenuDef[] = [
     {
@@ -322,12 +341,43 @@ function TopHeader() {
       {/* Menu items */}
       <MenuBar menus={MENUS} />
 
+      {/* SketchUp-style undo/redo icon buttons in the header toolbar */}
+      <div className="flex items-center gap-0.5 ml-2 border-l border-neutral-300 pl-2">
+        <HeaderBtn icon={Undo2} tip="Undo (Ctrl+Z)" onClick={undo} disabled={!canUndo} />
+        <HeaderBtn icon={Redo2} tip="Redo (Ctrl+Shift+Z)" onClick={redo} disabled={!canRedo} />
+      </div>
+
       {/* Project name + dirty indicator */}
       <div className="ml-auto flex items-center gap-2 pr-2">
         <span className="text-[11px] text-neutral-600 hidden sm:block">{projectName}</span>
         {isDirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Unsaved" />}
       </div>
     </header>
+  );
+}
+
+// ─── Header icon button (SketchUp toolbar style) ────────────────────────────
+
+function HeaderBtn({ icon: Icon, tip, onClick, disabled }: {
+  icon: LucideIcon; tip: string; onClick: () => void; disabled?: boolean;
+}) {
+  return (
+    <div className="relative group">
+      <button
+        onClick={onClick}
+        disabled={disabled}
+        className={`w-6 h-6 flex items-center justify-center rounded transition-all ${
+          disabled
+            ? 'text-neutral-300 cursor-not-allowed'
+            : 'text-neutral-600 hover:bg-neutral-200 hover:text-neutral-900'
+        }`}
+      >
+        <Icon size={14} strokeWidth={disabled ? 1.2 : 1.8} />
+      </button>
+      <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 px-2 py-0.5 bg-[#1a1a1a] text-white text-[10px] rounded shadow-lg whitespace-nowrap pointer-events-none z-50 opacity-0 group-hover:opacity-100 transition-opacity">
+        {tip}
+      </div>
+    </div>
   );
 }
 

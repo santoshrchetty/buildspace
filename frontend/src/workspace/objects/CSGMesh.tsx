@@ -41,11 +41,11 @@ export function CSGMesh({ data, isSelected, onSelect }: Props) {
       userData={{ objectId: data.id }}
     >
       <meshStandardMaterial
-        color={isSelected ? '#60a5fa' : (matDef?.color ?? '#94a3b8')}
+        color={isSelected ? '#60a5fa' : (matDef?.color ?? '#dde3ec')}
         roughness={matDef?.roughness ?? 0.5}
         metalness={matDef?.metalness ?? 0}
-        transparent={(matDef?.opacity ?? 1) < 1}
-        opacity={matDef?.opacity ?? 1}
+        transparent={true}
+        opacity={isSelected ? 0.55 : (matDef?.opacity ?? 0.6)}
         side={THREE.DoubleSide}
       />
     </mesh>
